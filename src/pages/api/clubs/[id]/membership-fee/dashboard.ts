@@ -131,19 +131,23 @@ export default withAuth(async function handler(
       0
     );
 
-    // 최근 업로드 배치 + 최신 거래일 조회 (연도 무관, 클럽 전체)
-    const [lastBatchRaw, latestTx, pendingWork] = await Promise.all([
-      prisma.paymentUploadBatch.findFirst({
-        where: { clubId: clubIdNumber },
-        orderBy: { uploadedAt: 'desc' },
-        include: { uploadedBy: { select: { name: true } } },
-      }),
-      prisma.paymentRecord.aggregate({
-        where: { clubId: clubIdNumber },
-        _max: { transactionDate: true },
-      }),
-      loadPendingWork(prisma, clubIdNumber),
-    ]);
+    // 최근 업로드 배치 + 최신 거래일 + 남은 일 + 대기 중인 휴회 신청 (연도 무관, 클럽 전체)
+    const [lastBatchRaw, latestTx, pendingWork, pendingLeaveRequests] =
+      await Promise.all([
+        prisma.paymentUploadBatch.findFirst({
+          where: { clubId: clubIdNumber },
+          orderBy: { uploadedAt: 'desc' },
+          include: { uploadedBy: { select: { name: true } } },
+        }),
+        prisma.paymentRecord.aggregate({
+          where: { clubId: clubIdNumber },
+          _max: { transactionDate: true },
+        }),
+        loadPendingWork(prisma, clubIdNumber),
+        prisma.leaveRequest.count({
+          where: { status: 'PENDING', clubMember: { clubId: clubIdNumber } },
+        }),
+      ]);
 
     const latestUpload = {
       lastBatch: lastBatchRaw
@@ -174,6 +178,7 @@ export default withAuth(async function handler(
           manualPayments,
         },
         latestUpload,
+        pendingLeaveRequests,
       },
       status: 200,
       message: '대시보드 데이터를 불러왔습니다',

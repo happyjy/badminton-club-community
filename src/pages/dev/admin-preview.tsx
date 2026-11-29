@@ -582,6 +582,7 @@ function FeeDashboardPreview() {
             latestTransactionDate: '2026-09-19T21:30:00.000Z',
             pendingWork: { unconfirmed: 12, unmatched: 3, needsReview: 5 },
           },
+          pendingLeaveRequests: 0,
           summary: {
             totalMembers: DASHBOARD_MEMBERS.length,
             exemptMembers: 2,

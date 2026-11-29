@@ -240,10 +240,10 @@ describe('휴회 신청 POST', () => {
     expect(fakeDb.state.leaveRequests).toHaveLength(0);
   });
 
-  it('POST 외 메서드는 405, 잘못된 클럽 ID는 400', async () => {
-    const get = await call(createHandler, { method: 'GET' });
-    expect(get.statusCode).toBe(405);
-    expect(get.body.error).toBe('허용되지 않는 메소드입니다');
+  it('GET·POST 외 메서드는 405, 잘못된 클럽 ID는 400', async () => {
+    const put = await call(createHandler, { method: 'PUT' });
+    expect(put.statusCode).toBe(405);
+    expect(put.body.error).toBe('허용되지 않는 메소드입니다');
     const bad = await call(createHandler, {
       method: 'POST',
       query: { id: 'abc' },

@@ -339,6 +339,8 @@ export interface PaymentDashboardData {
   members: MemberPaymentStatus[];
   summary: DashboardSummary;
   latestUpload: LatestUploadInfo;
+  /** 대기 중인 휴회 신청 건수 */
+  pendingLeaveRequests: number;
 }
 
 // API 요청/응답 타입

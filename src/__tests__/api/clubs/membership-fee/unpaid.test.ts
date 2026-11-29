@@ -67,4 +67,19 @@ describe('GET /api/clubs/[id]/membership-fee/unpaid', () => {
 
     expect(await unpaidNames(3)).toEqual(['가나다', '나다라']);
   });
+
+  it('대기 중인 휴회 신청이 있어도 미납 목록은 그대로다', async () => {
+    const before = await unpaidNames(3);
+    fakeDb.addLeaveRequest({
+      clubMemberId: 1,
+      startYear: 2026,
+      startMonth: 3,
+      endYear: 2026,
+      endMonth: 3,
+      reason: '출장',
+    });
+
+    expect(before).toContain('가나다');
+    expect(await unpaidNames(3)).toEqual(before);
+  });
 });
