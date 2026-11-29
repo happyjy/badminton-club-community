@@ -373,6 +373,14 @@ describe('휴회 승인 POST', () => {
     });
   });
 
+  it('트랜잭션에 제한 시간 30초를 준다 (행 잠금을 기다리고 조회가 여러 번이라 기본 5초로는 모자란다)', async () => {
+    const transaction = jest.spyOn(fakeDb.prisma, '$transaction');
+    expect((await approve(addRequest())).statusCode).toBe(200);
+    expect(transaction.mock.calls as unknown[][]).toEqual([
+      [expect.any(Function), { timeout: 30_000 }],
+    ]);
+  });
+
   it('클럽의 최대 개월 수가 줄었어도 승인할 수 있다', async () => {
     fakeDb.setCustomSettings({ leaveRequestMaxMonths: 1 });
     const res = await approve(addRequest({ endMonth: 3 }));
@@ -1051,10 +1059,66 @@ describe('임원 휴회 신청 목록 GET', () => {
     ).toEqual(['라마바', null]);
   });
 
-  it('신청이 없으면 빈 목록이다', async () => {
+  it('신청이 없으면 빈 목록이고 납부를 읽지 않는다', async () => {
+    const read = jest.spyOn(fakeDb.prisma.membershipPayment, 'findMany');
     const res = await list('pending');
     expect(res.statusCode).toBe(200);
     expect(res.body.data).toEqual({ requests: [] });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('신청이 여러 건이어도 납부는 한 번만 읽어 건마다 자기 기간의 것만 센다', async () => {
+    fakeDb.addMember({ id: 2, name: '라마바' });
+    fakeDb.addMember({ id: 3, name: '사아자' });
+    const paid: [number, number, number][] = [
+      // 회원 1: 2025.03 신청에 1건, 2026.12~2027.01 신청에 3건(같은 달 두 건), 그 밖은 안 센다
+      [1, 2025, 2],
+      [1, 2025, 3],
+      [1, 2026, 3],
+      [1, 2026, 11],
+      [1, 2026, 12],
+      [1, 2026, 12],
+      [1, 2027, 1],
+      [1, 2027, 2],
+      // 회원 2: 2024.11~2025.02 신청에 2건
+      [2, 2024, 11],
+      [2, 2025, 2],
+      [2, 2025, 3],
+      // 회원 3: 신청한 달에 낸 것이 없다
+      [3, 2026, 3],
+    ];
+    for (const [clubMemberId, year, month] of paid) {
+      fakeDb.addPayment({ clubMemberId, year, month });
+    }
+    const range = (
+      startYear: number,
+      startMonth: number,
+      endYear: number,
+      endMonth: number
+    ) => ({ startYear, startMonth, endYear, endMonth, status: 'REJECTED' });
+    // 가장 이른 해와 가장 늦은 해의 신청을 목록의 처음·끝에 두지 않는다
+    const oneMonth = addRequest(range(2025, 3, 2025, 3));
+    const yearCrossing = addRequest({ status: 'REJECTED' });
+    const other = addRequest({ clubMemberId: 2, ...range(2024, 11, 2025, 2) });
+    const none = addRequest({ clubMemberId: 3, ...range(2025, 3, 2025, 3) });
+    const read = jest.spyOn(fakeDb.prisma.membershipPayment, 'findMany');
+
+    const res = await list('decided');
+
+    expect(
+      Object.fromEntries(
+        res.body.data.requests.map((r: { id: number; paidCount: number }) => [
+          r.id,
+          r.paidCount,
+        ])
+      )
+    ).toEqual({ [yearCrossing]: 3, [oneMonth]: 1, [other]: 2, [none]: 0 });
+    expect(read).toHaveBeenCalledTimes(1);
+    const { where } = read.mock.calls[0][0] as {
+      where: { clubMemberId: { in: number[] }; year: unknown };
+    };
+    expect([...where.clubMemberId.in].sort()).toEqual([1, 2, 3]);
+    expect(where.year).toEqual({ gte: 2024, lte: 2027 });
   });
 
   it('보기 값이 없거나 다르면 400', async () => {

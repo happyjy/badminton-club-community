@@ -10,6 +10,7 @@ import {
   parseYearMonth,
 } from '@/lib/membership-fee/leaveRequest';
 import {
+  countPaidByRequest,
   countPaidInRange,
   loadLeaveRuleContext,
   toLeaveRequestItem,
@@ -97,6 +98,8 @@ async function listRequests(
             (a, b) => time(b.decidedAt) - time(a.decidedAt) || b.id - a.id
           );
 
+    const paidCounts = await countPaidByRequest(prisma, sorted);
+
     const requests: AdminLeaveRequestItem[] = [];
     for (const row of sorted) {
       const member = memberById.get(row.clubMemberId);
@@ -105,12 +108,7 @@ async function listRequests(
         ...toLeaveRequestItem(row),
         userId: member.userId,
         memberName: member.name,
-        paidCount: await countPaidInRange(
-          prisma,
-          member.id,
-          { year: row.startYear, month: row.startMonth },
-          { year: row.endYear, month: row.endMonth }
-        ),
+        paidCount: paidCounts.get(row.id) ?? 0,
         decidedByName:
           row.decidedById == null
             ? null

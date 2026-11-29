@@ -36,8 +36,11 @@ export default withAuth(async function handler(
   try {
     const admin = await requireClubAdmin(req.user.id, clubId);
 
-    const data: LeaveApprovalResult = await prisma.$transaction(async (tx) =>
-      approveLeaveRequest(tx, { clubId, requestId, deciderId: admin.id })
+    // 행 잠금을 기다리고 조회가 여러 번이라 기본 5초로는 모자랄 수 있다
+    const data: LeaveApprovalResult = await prisma.$transaction(
+      async (tx) =>
+        approveLeaveRequest(tx, { clubId, requestId, deciderId: admin.id }),
+      { timeout: 30_000 }
     );
 
     return res.status(200).json({

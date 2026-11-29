@@ -41,6 +41,20 @@ export async function loadLeaveRuleContext(
   };
 }
 
+/** start~end(양끝 포함) 안의 납부 건수. 해를 넘는 기간도 센다 */
+function countInRange(
+  payments: YearMonth[],
+  start: YearMonth,
+  end: YearMonth
+): number {
+  const startKey = start.year * 12 + start.month;
+  const endKey = end.year * 12 + end.month;
+  return payments.filter((p) => {
+    const key = p.year * 12 + p.month;
+    return key >= startKey && key <= endKey;
+  }).length;
+}
+
 /** 그 회원이 start~end(양끝 포함) 안에 이미 낸 달 수. 해를 넘는 기간도 센다 */
 export async function countPaidInRange(
   db: Db,
@@ -54,12 +68,43 @@ export async function countPaidInRange(
       year: { gte: start.year, lte: end.year },
     },
   });
-  const startKey = start.year * 12 + start.month;
-  const endKey = end.year * 12 + end.month;
-  return payments.filter((p) => {
-    const key = p.year * 12 + p.month;
-    return key >= startKey && key <= endKey;
-  }).length;
+  return countInRange(payments, start, end);
+}
+
+/** 신청마다 그 기간 안에 낸 납부 건수 (신청 id → 건수). 신청이 몇 건이어도 조회는 한 번이다 */
+export async function countPaidByRequest(
+  db: Db,
+  requests: LeaveRequestRow[]
+): Promise<Map<number, number>> {
+  if (requests.length === 0) return new Map();
+
+  const payments = await db.membershipPayment.findMany({
+    where: {
+      clubMemberId: { in: [...new Set(requests.map((r) => r.clubMemberId))] },
+      year: {
+        gte: Math.min(...requests.map((r) => r.startYear)),
+        lte: Math.max(...requests.map((r) => r.endYear)),
+      },
+    },
+    select: { clubMemberId: true, year: true, month: true },
+  });
+  const paymentsOf = new Map<number, YearMonth[]>();
+  for (const payment of payments) {
+    const own = paymentsOf.get(payment.clubMemberId) ?? [];
+    own.push(payment);
+    paymentsOf.set(payment.clubMemberId, own);
+  }
+
+  return new Map(
+    requests.map((r) => [
+      r.id,
+      countInRange(
+        paymentsOf.get(r.clubMemberId) ?? [],
+        { year: r.startYear, month: r.startMonth },
+        { year: r.endYear, month: r.endMonth }
+      ),
+    ])
+  );
 }
 
 export function toLeaveRequestItem(row: LeaveRequestRow): LeaveRequestItem {
