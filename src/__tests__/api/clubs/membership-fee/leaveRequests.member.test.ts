@@ -253,16 +253,95 @@ describe('휴회 신청 POST', () => {
   });
 });
 
+describe('휴회 신청 POST — 겹침 검사는 내 자료만 본다', () => {
+  const range = {
+    startYear: 2026,
+    startMonth: 12,
+    endYear: 2026,
+    endMonth: 12,
+    reason: '출장',
+  };
+  const request = { start: '2026-12', end: '2026-12', reason: '출장' };
+
+  it('다른 회원의 휴회·대기 신청과는 겹쳐도 막히지 않는다', async () => {
+    fakeDb.addMember({ id: 2, name: '라마바' });
+    fakeDb.addLeave(2, { year: 2026, month: 12 });
+    fakeDb.addLeaveRequest({ clubMemberId: 2, ...range });
+    const res = await post(request);
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('내 휴회와 겹치면 막힌다', async () => {
+    fakeDb.addLeave(1, { year: 2026, month: 12 });
+    const res = await post(request);
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toBe('이미 휴회 중이거나 신청한 달과 겹칩니다');
+  });
+
+  it('내 거절·취소·승인된 신청은 겹침으로 세지 않는다', async () => {
+    for (const status of ['REJECTED', 'CANCELED', 'APPROVED']) {
+      fakeDb.addLeaveRequest({ clubMemberId: 1, ...range, status });
+    }
+    const res = await post(request);
+    expect(res.statusCode).toBe(200);
+  });
+});
+
+describe('휴회 신청 POST — 회원 행 잠금', () => {
+  it('규칙을 읽기 전에 내 ClubMember 행을 FOR UPDATE로 잠근다', async () => {
+    const lock = jest.spyOn(fakeDb.prisma, '$queryRaw');
+    const readLeaves = jest.spyOn(fakeDb.prisma.memberLeave, 'findMany');
+    const readRequests = jest.spyOn(fakeDb.prisma.leaveRequest, 'findMany');
+    try {
+      const res = await post({
+        start: '2026-12',
+        end: '2026-12',
+        reason: '출장',
+      });
+      expect(res.statusCode).toBe(200);
+      expect(lock).toHaveBeenCalledTimes(1);
+      const [strings, ...values] = lock.mock.calls[0] as unknown as [
+        string[],
+        ...unknown[],
+      ];
+      expect(strings.join('?')).toContain('FOR UPDATE');
+      expect(values).toEqual([1]);
+      const lockOrder = lock.mock.invocationCallOrder[0];
+      expect(readLeaves.mock.invocationCallOrder[0]).toBeGreaterThan(lockOrder);
+      expect(readRequests.mock.invocationCallOrder[0]).toBeGreaterThan(
+        lockOrder
+      );
+    } finally {
+      lock.mockRestore();
+      readLeaves.mockRestore();
+      readRequests.mockRestore();
+    }
+  });
+
+  it('스키마에서 거절된 신청은 잠그지 않는다', async () => {
+    const lock = jest.spyOn(fakeDb.prisma, '$queryRaw');
+    try {
+      const res = await post({ start: '2026-12', end: '2026-12', reason: '' });
+      expect(res.statusCode).toBe(400);
+      expect(lock).not.toHaveBeenCalled();
+    } finally {
+      lock.mockRestore();
+    }
+  });
+});
+
 describe('휴회 신청 미리보기 GET', () => {
   const preview = (query: Record<string, string>) =>
     call(previewHandler, { query });
 
   it('개월 수와 기간 안 납부 수를 돌려주고 저장하지 않는다', async () => {
+    fakeDb.addPayment({ clubMemberId: 1, year: 2026, month: 11 });
     fakeDb.addPayment({ clubMemberId: 1, year: 2026, month: 12 });
+    fakeDb.addPayment({ clubMemberId: 1, year: 2027, month: 1 });
     fakeDb.addPayment({ clubMemberId: 1, year: 2027, month: 2 });
     const res = await preview({ start: '2026-12', end: '2027-01' });
     expect(res.statusCode).toBe(200);
-    expect(res.body.data).toEqual({ months: 2, paidCount: 1, error: null });
+    expect(res.body.data).toEqual({ months: 2, paidCount: 2, error: null });
     expect(fakeDb.state.leaveRequests).toHaveLength(0);
   });
 
@@ -412,5 +491,27 @@ describe('휴회 신청 취소 POST', () => {
     expect(
       (await call(cancelHandler, { query: { requestId: '1' } })).statusCode
     ).toBe(405);
+  });
+});
+
+describe('회원 상태 검사 — 목록·미리보기·취소도 탈퇴·대기 회원은 403', () => {
+  it.each([
+    ['my', () => call(myHandler, {})],
+    [
+      'preview',
+      () =>
+        call(previewHandler, { query: { start: '2026-12', end: '2026-12' } }),
+    ],
+    [
+      'cancel',
+      () => call(cancelHandler, { method: 'POST', query: { requestId: '1' } }),
+    ],
+  ])('%s', async (_name, run) => {
+    fakeDb.addMember({ id: 2, name: '라마바', status: 'LEFT' });
+    fakeDb.addMember({ id: 3, name: '사아자', status: 'PENDING' });
+    for (const userId of [1002, 1003]) {
+      mockUserId = userId;
+      expect((await run()).statusCode).toBe(403);
+    }
   });
 });
