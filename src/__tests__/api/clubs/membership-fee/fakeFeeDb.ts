@@ -30,6 +30,8 @@ interface State {
   records: Row[];
   matched: Row[];
   payments: Row[];
+  leaveRequests: Row[];
+  customSettings: Row[];
 }
 
 const RATES_2026 = [
@@ -80,6 +82,8 @@ function emptyState(): State {
     records: [],
     matched: [],
     payments: [],
+    leaveRequests: [],
+    customSettings: [],
   };
 }
 
@@ -111,6 +115,11 @@ function matchesCondition(value: unknown, condition: unknown): boolean {
 /** DB의 기본값과 같다: 기간을 적지 않은 면제는 1년 전체다 */
 function withExemptionDefaults(row: Row): Row {
   return { startMonth: 1, endMonth: 12, ...row };
+}
+
+/** DB의 기본값과 같다 (휴회 최대 2개월, 회비 계좌 없음) */
+function withSettingsDefaults(row: Row): Row {
+  return { leaveRequestMaxMonths: 2, feeBankAccount: null, ...row };
 }
 
 function matches(row: Row, where: Where | undefined): boolean {
@@ -214,6 +223,8 @@ function createFakeFeeDb() {
         state.leaves.filter((l) => matches(l, where)),
       findFirst: async ({ where }: { where?: Where } = {}) =>
         state.leaves.find((l) => matches(l, where)) ?? null,
+      count: async ({ where }: { where?: Where } = {}) =>
+        state.leaves.filter((l) => matches(l, where)).length,
       create: async ({ data }: { data: Row }) => {
         const leave = {
           id: state.leaves.length + 1,
@@ -229,6 +240,71 @@ function createFakeFeeDb() {
         Object.assign(leave, data);
         return { ...leave };
       },
+    },
+    leaveRequest: {
+      findMany: async ({ where }: { where?: Where } = {}) =>
+        state.leaveRequests.filter((r) => matches(r, where)),
+      findFirst: async ({ where }: { where?: Where } = {}) =>
+        state.leaveRequests.find((r) => matches(r, where)) ?? null,
+      findUnique: async ({ where }: { where: Where }) =>
+        state.leaveRequests.find((r) => matches(r, where)) ?? null,
+      count: async ({ where }: { where?: Where } = {}) =>
+        state.leaveRequests.filter((r) => matches(r, where)).length,
+      create: async ({ data }: { data: Row }) => {
+        const request = {
+          id: state.leaveRequests.length + 1,
+          status: 'PENDING',
+          decidedById: null,
+          decidedAt: null,
+          rejectReason: null,
+          memberLeaveId: null,
+          createdAt: new Date(),
+          ...data,
+        };
+        state.leaveRequests.push(request);
+        return { ...request };
+      },
+      update: async ({ where, data }: { where: Where; data: Row }) => {
+        const request = state.leaveRequests.find((r) => matches(r, where));
+        if (!request) throw new Error('없는 휴회 신청');
+        Object.assign(request, data);
+        return { ...request };
+      },
+      updateMany: async ({ where, data }: { where?: Where; data: Row }) => {
+        const targets = state.leaveRequests.filter((r) => matches(r, where));
+        targets.forEach((request) => Object.assign(request, data));
+        return { count: targets.length };
+      },
+    },
+    clubCustomSettings: {
+      findUnique: async ({ where }: { where: Where }) => {
+        const found = state.customSettings.find((s) => matches(s, where));
+        return found ? { ...found } : null;
+      },
+      upsert: async ({
+        where,
+        update,
+        create,
+      }: {
+        where: Where;
+        update: Row;
+        create: Row;
+      }) => {
+        const found = state.customSettings.find((s) => matches(s, where));
+        if (found) {
+          Object.assign(found, update);
+          return { ...found };
+        }
+        const created = withSettingsDefaults(create);
+        state.customSettings.push(created);
+        return { ...created };
+      },
+    },
+    club: {
+      findUnique: async ({ where }: { where: Where }) => ({
+        id: where.id ?? CLUB_ID,
+        name: '테스트 클럽',
+      }),
     },
     feeExemption: {
       findMany: async ({ where }: { where?: Where } = {}) =>
@@ -492,6 +568,27 @@ function createFakeFeeDb() {
         reason: null,
         createdAt: new Date(),
       });
+    },
+    /** 휴회 신청을 넣고 그 id를 돌려준다. 기본은 대기 중 */
+    addLeaveRequest(data: Row): number {
+      const id = state.leaveRequests.length + 1;
+      state.leaveRequests.push({
+        id,
+        status: 'PENDING',
+        createdAt: new Date(2026, 10, 1),
+        decidedById: null,
+        decidedAt: null,
+        rejectReason: null,
+        memberLeaveId: null,
+        ...data,
+      });
+      return id;
+    },
+    /** 클럽 설정을 넣는다. 안 준 칸은 DB 기본값 */
+    setCustomSettings(data: Row) {
+      state.customSettings.push(
+        withSettingsDefaults({ clubId: CLUB_ID, ...data })
+      );
     },
     payment(id: string) {
       return state.payments.find((p) => p.id === id) as Row;
