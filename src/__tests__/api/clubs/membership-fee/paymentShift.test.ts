@@ -93,6 +93,24 @@ describe('POST /api/clubs/[id]/membership-fee/payments/shift', () => {
     expect(res.body.message).toBe('1건 이월, 0건 실패');
   });
 
+  it('이월할 때 면제 달을 건너뛴다', async () => {
+    fakeDb.state.exemptions.push({
+      id: 1,
+      clubMemberId: 1,
+      year: 2026,
+      startMonth: 5,
+      endMonth: 5,
+      reason: '임원',
+    });
+
+    await shift({ paymentIds: [aprilPayment] });
+
+    expect(fakeDb.payment(aprilPayment)).toMatchObject({
+      year: 2026,
+      month: 6,
+    });
+  });
+
   it('여러 달을 쉬면 쉬는 달의 납부를 앞에서부터 차례로 옮긴다', async () => {
     fakeDb.state.leaves.length = 0;
     fakeDb.addLeave(1, { year: 2026, month: 3 }, APRIL);
