@@ -27,6 +27,9 @@ import { MemberFeeHistoryView } from '@/components/organisms/membership-fee/Memb
 import { PaymentRecordsView } from '@/components/organisms/membership-fee/PaymentRecordsView';
 import { PREVIEW_FEE_HISTORY } from '@/components/organisms/membership-fee/previewFeeHistory';
 import { PageHeader } from '@/components/organisms/PageHeader';
+import { PermissionAddSheet } from '@/components/organisms/permissions/PermissionAddSheet';
+import { PermissionEditSheet } from '@/components/organisms/permissions/PermissionEditSheet';
+import { PermissionsView } from '@/components/organisms/permissions/PermissionsView';
 import { BulkActionBar } from '@/components/organisms/table/BulkActionBar';
 import { DataTable, RowKey } from '@/components/organisms/table/DataTable';
 import { Toolbar } from '@/components/organisms/table/Toolbar';
@@ -44,6 +47,10 @@ import type {
 } from '@/lib/membership-fee/feeStatusSheet';
 import type { CellStatus } from '@/lib/membership-fee/memberYearStatus';
 import type { ClubMemberWithUser } from '@/pages/clubs/[id]/members';
+import type {
+  PermissionLogItem,
+  PermissionMember,
+} from '@/types/clubPermission.types';
 import { Status } from '@/types/enums';
 import { GuestPostForList } from '@/types/guest.types';
 import type {
@@ -73,6 +80,7 @@ const SCREENS = [
   { value: 'fee-exemption', label: '회비 면제 시트' },
   { value: 'member-status-month', label: '탈퇴·재가입 달' },
   { value: 'fee-status-image', label: '납부현황 이미지' },
+  { value: 'permissions', label: '권한 관리' },
 ] as const;
 
 /** 탈퇴·다시 가입 시트의 가짜 기본값 */
@@ -970,6 +978,100 @@ function ExemptionSheetPreview() {
   );
 }
 
+const PREVIEW_PERMISSION_MEMBERS: PermissionMember[] = [
+  ['김가온', '회장', 'ADMIN', ['PERMISSION_ADMIN'], 'APPROVED'],
+  ['이나래', '재무', 'ADMIN', ['MEMBERSHIP_FEE'], 'APPROVED'],
+  ['박다람', '총무', 'ADMIN', [], 'APPROVED'],
+  ['정마루', '레슨 반장', 'MEMBER', ['LESSON'], 'APPROVED'],
+  ['한카이', '이사', 'MEMBER', [], 'ON_LEAVE'],
+].map(
+  ([name, position, role, permissions, status], index) =>
+    ({
+      clubMemberId: index + 1,
+      userId: index + 1,
+      name,
+      status,
+      role,
+      position,
+      positionOrder: index + 1,
+      permissions,
+    }) as PermissionMember
+);
+
+const PREVIEW_PERMISSION_LOGS: PermissionLogItem[] = [
+  {
+    id: 1,
+    field: 'PERMISSION',
+    before: '',
+    after: 'MEMBERSHIP_FEE',
+    createdAt: '2026-11-20T03:00:00Z',
+    actorName: null,
+  },
+  {
+    id: 2,
+    field: 'PERMISSION',
+    before: 'MEMBERSHIP_FEE',
+    after: '',
+    createdAt: '2026-12-01T03:00:00Z',
+    actorName: '김가온',
+  },
+];
+
+function PermissionsPreview() {
+  const [editing, setEditing] = useState<PermissionMember | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [query, setQuery] = useState('');
+  const candidates = INITIAL_MEMBERS.filter((user) =>
+    user.clubMember.name.includes(query.trim())
+  ).map(
+    (user) =>
+      ({
+        clubMemberId: user.clubMember.id,
+        userId: user.id,
+        name: user.clubMember.name,
+        status: user.clubMember.status,
+        role: 'MEMBER',
+        position: null,
+        positionOrder: null,
+        permissions: [],
+      }) as PermissionMember
+  );
+
+  return (
+    <>
+      <PageHeader title="권한 관리" />
+      <PermissionsView
+        members={PREVIEW_PERMISSION_MEMBERS}
+        isLoading={false}
+        onSelect={setEditing}
+        onAdd={() => setAdding(true)}
+      />
+      <PermissionAddSheet
+        open={adding}
+        query={query}
+        onChangeQuery={setQuery}
+        candidates={candidates}
+        isLoading={false}
+        onClose={() => setAdding(false)}
+        onPick={(member) => {
+          setAdding(false);
+          setEditing(member);
+        }}
+      />
+      <PermissionEditSheet
+        member={editing}
+        logs={PREVIEW_PERMISSION_LOGS}
+        saving={false}
+        onClose={() => setEditing(null)}
+        onSave={(input) => {
+          toast.success(JSON.stringify(input));
+          setEditing(null);
+        }}
+      />
+    </>
+  );
+}
+
 export default function AdminPreviewPage() {
   const router = useRouter();
   const queryScreen = router.query.screen;
@@ -993,7 +1095,9 @@ export default function AdminPreviewPage() {
           ? '/clubs/1/guest/check'
           : screen.startsWith('fee-')
             ? '/clubs/1/membership-fee'
-            : '/clubs/1/members'
+            : screen === 'permissions'
+              ? '/clubs/1/permissions'
+              : '/clubs/1/members'
       }
       isAuthenticated
       onLogin={() => {}}
@@ -1031,6 +1135,8 @@ export default function AdminPreviewPage() {
         <MemberStatusMonthPreview />
       ) : screen === 'fee-status-image' ? (
         <FeeStatusImagePreview />
+      ) : screen === 'permissions' ? (
+        <PermissionsPreview />
       ) : (
         <TablePreview />
       )}
