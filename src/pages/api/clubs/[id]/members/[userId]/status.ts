@@ -5,10 +5,20 @@ import {
   parseMonthInput,
   statusMonthKind,
 } from '@/lib/membership-fee/memberStatusChange';
+import {
+  countOtherPermissionAdmins,
+  diffAccess,
+  LAST_PERMISSION_ADMIN_STATUS_ERROR,
+  lockPermissionAdmins,
+  writePermissionLogs,
+} from '@/lib/permissionChanges';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/lib/session';
 import { ApiResponse, ClubMember } from '@/types';
 import { Role, Status } from '@/types/enums';
+
+/** 마지막 권한 관리자를 승인 밖으로 옮기려 할 때 트랜잭션을 되돌리는 신호 */
+class LastPermissionAdminError extends Error {}
 
 export default withAuth(async function handler(
   req: NextApiRequest & { user: { id: number } },
@@ -67,6 +77,8 @@ export default withAuth(async function handler(
       status: string;
       leftAt?: Date | null;
       feeObligationStartAt?: Date;
+      role?: string;
+      permissions?: string[];
     };
     if (kind === 'leave') {
       const leftAt = parseMonthInput(req.body.leftMonth);
@@ -94,15 +106,62 @@ export default withAuth(async function handler(
           : { status: newStatus, leftAt: null };
     }
 
-    const updatedMember = await prisma.clubMember.update({
-      where: {
-        clubId_userId: {
-          clubId,
-          userId,
-        },
-      },
-      data,
-    });
+    const releasesAccess =
+      newStatus === Status.LEFT || newStatus === Status.REJECTED;
+    if (releasesAccess) {
+      data = { ...data, role: Role.MEMBER, permissions: [] };
+    }
+
+    let updatedMember;
+    try {
+      updatedMember = await prisma.$transaction(async (tx) => {
+        await lockPermissionAdmins(tx, clubId);
+
+        const holdsPermissionAdmin =
+          target.status === APPROVED_STATUS &&
+          target.permissions.includes('PERMISSION_ADMIN');
+        if (
+          holdsPermissionAdmin &&
+          newStatus !== Status.APPROVED &&
+          (await countOtherPermissionAdmins(tx, clubId, target.id)) === 0
+        ) {
+          throw new LastPermissionAdminError();
+        }
+
+        if (releasesAccess) {
+          await writePermissionLogs(tx, {
+            clubId,
+            targetMemberId: target.id,
+            actorMemberId: adminMember.id,
+            entries: diffAccess(
+              {
+                role: target.role,
+                position: target.position,
+                permissions: target.permissions,
+              },
+              {
+                role: Role.MEMBER,
+                position: target.position,
+                permissions: [],
+              }
+            ),
+          });
+        }
+
+        return tx.clubMember.update({
+          where: { clubId_userId: { clubId, userId } },
+          data,
+        });
+      });
+    } catch (error) {
+      if (error instanceof LastPermissionAdminError) {
+        return res.status(400).json({
+          error: LAST_PERMISSION_ADMIN_STATUS_ERROR,
+          status: 400,
+        });
+      }
+      throw error;
+    }
 
     // Role과 Status를 enum 타입으로 캐스팅하고 null 값을 undefined로 변환
     const typedMember: ClubMember = {

@@ -246,3 +246,105 @@ describe('GET members/[userId]/status-defaults', () => {
     expect(res.statusCode).toBe(405);
   });
 });
+
+describe('PUT members/[userId]/status — 권한 해제와 마지막 권한 관리 보호', () => {
+  it('관리자·영역이 있는 회원을 탈퇴로 바꾸면 MEMBER·빈 영역이 되고 기록이 남는다', async () => {
+    Object.assign(saved(ACTIVE_ID), {
+      role: 'ADMIN',
+      permissions: ['MEMBERSHIP_FEE'],
+    });
+
+    const res = await put(ACTIVE_ID, { status: 'LEFT', leftMonth: '2026-10' });
+
+    expect(res.statusCode).toBe(200);
+    expect(saved(ACTIVE_ID)).toMatchObject({ role: 'MEMBER', permissions: [] });
+    expect(fakeDb.state.permissionLogs).toEqual([
+      expect.objectContaining({
+        targetMemberId: ACTIVE_ID,
+        actorMemberId: ADMIN_MEMBER_ID,
+        field: 'ROLE',
+        before: 'ADMIN',
+        after: 'MEMBER',
+      }),
+      expect.objectContaining({
+        field: 'PERMISSION',
+        before: 'MEMBERSHIP_FEE',
+        after: '',
+      }),
+    ]);
+  });
+
+  it('거절로 바꿔도 권한을 해제한다', async () => {
+    Object.assign(saved(ACTIVE_ID), {
+      role: 'ADMIN',
+      permissions: ['MEMBERSHIP_FEE'],
+    });
+
+    const res = await put(ACTIVE_ID, { status: 'REJECTED' });
+
+    expect(res.statusCode).toBe(200);
+    expect(saved(ACTIVE_ID)).toMatchObject({
+      status: 'REJECTED',
+      role: 'MEMBER',
+      permissions: [],
+    });
+    expect(fakeDb.state.permissionLogs).toEqual([
+      expect.objectContaining({
+        targetMemberId: ACTIVE_ID,
+        actorMemberId: ADMIN_MEMBER_ID,
+        field: 'ROLE',
+        before: 'ADMIN',
+        after: 'MEMBER',
+      }),
+      expect.objectContaining({
+        field: 'PERMISSION',
+        before: 'MEMBERSHIP_FEE',
+        after: '',
+      }),
+    ]);
+  });
+
+  it('휴가로 바꾸면 권한을 그대로 둔다', async () => {
+    Object.assign(saved(ACTIVE_ID), {
+      role: 'ADMIN',
+      permissions: ['MEMBERSHIP_FEE'],
+    });
+
+    await put(ACTIVE_ID, { status: 'ON_LEAVE' });
+
+    expect(saved(ACTIVE_ID)).toMatchObject({
+      role: 'ADMIN',
+      permissions: ['MEMBERSHIP_FEE'],
+    });
+    expect(fakeDb.state.permissionLogs).toEqual([]);
+  });
+
+  it.each([
+    ['LEFT', { leftMonth: '2026-10' }],
+    ['ON_LEAVE', {}],
+  ])(
+    '권한 관리를 가진 마지막 사람을 %s로 바꾸면 400이고 아무것도 바뀌지 않는다',
+    async (status, extra) => {
+      saved(ACTIVE_ID).permissions = ['PERMISSION_ADMIN'];
+
+      const res = await put(ACTIVE_ID, { status, ...extra });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.body.error).toBe(
+        '권한 관리를 가진 마지막 사람입니다. 먼저 다른 사람에게 권한 관리를 주세요'
+      );
+      expect(saved(ACTIVE_ID).status).toBe('APPROVED');
+      expect(saved(ACTIVE_ID).permissions).toEqual(['PERMISSION_ADMIN']);
+      expect(fakeDb.state.permissionLogs).toEqual([]);
+    }
+  );
+
+  it('권한 관리를 가진 다른 승인 회원이 있으면 탈퇴시킬 수 있다', async () => {
+    saved(ACTIVE_ID).permissions = ['PERMISSION_ADMIN'];
+    saved(ADMIN_MEMBER_ID).permissions = ['MEMBERSHIP_FEE', 'PERMISSION_ADMIN'];
+
+    const res = await put(ACTIVE_ID, { status: 'LEFT', leftMonth: '2026-10' });
+
+    expect(res.statusCode).toBe(200);
+  });
+});

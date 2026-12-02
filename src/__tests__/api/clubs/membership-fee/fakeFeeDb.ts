@@ -30,6 +30,7 @@ interface State {
   records: Row[];
   matched: Row[];
   payments: Row[];
+  permissionLogs: Row[];
 }
 
 const RATES_2026 = [
@@ -81,6 +82,7 @@ function emptyState(): State {
     records: [],
     matched: [],
     payments: [],
+    permissionLogs: [],
   };
 }
 
@@ -97,6 +99,12 @@ function matchesCondition(value: unknown, condition: unknown): boolean {
   const cond = condition as Record<string, unknown>;
   if ('in' in cond && !(cond.in as unknown[]).includes(value)) return false;
   if ('not' in cond && matchesCondition(value, cond.not)) return false;
+  if ('has' in cond && !(Array.isArray(value) && value.includes(cond.has))) {
+    return false;
+  }
+  if ('isEmpty' in cond && Array.isArray(value)) {
+    if ((value.length === 0) !== cond.isEmpty) return false;
+  }
   const comparable = value as Date | number;
   if ('gte' in cond && !(comparable >= (cond.gte as Date | number))) {
     return false;
@@ -195,6 +203,8 @@ function createFakeFeeDb() {
             )
           : found;
       },
+      count: async ({ where }: { where?: Where } = {}) =>
+        state.members.filter((m) => matches(m, where)).length,
       update: async ({ where, data }: { where: Where; data: Row }) => {
         // 복합 키(clubId_userId)는 풀어서 비교한다
         const flat = (where.clubId_userId as Where | undefined) ?? where;
@@ -202,6 +212,36 @@ function createFakeFeeDb() {
         if (!member) throw new Error('없는 회원');
         Object.assign(member, data);
         return { ...member };
+      },
+    },
+    clubPermissionLog: {
+      createMany: async ({ data }: { data: Row[] }) => {
+        const created = data.map((row) => ({
+          ...row,
+          id: state.permissionLogs.length + 1,
+          createdAt: new Date(),
+        }));
+        state.permissionLogs.push(...created);
+        return { count: created.length };
+      },
+      findMany: async ({
+        where,
+        take,
+      }: {
+        where?: Where;
+        orderBy?: { createdAt: 'desc' };
+        take?: number;
+      } = {}) => {
+        // 최신 순. createdAt이 같으면 나중에 쓴 것(id가 큰 것)이 앞이다
+        const found = state.permissionLogs
+          .filter((log) => matches(log, where))
+          .sort(
+            (a, b) =>
+              (b.createdAt as Date).getTime() -
+                (a.createdAt as Date).getTime() ||
+              (b.id as number) - (a.id as number)
+          );
+        return take === undefined ? found : found.slice(0, take);
       },
     },
     feeType: {
