@@ -31,7 +31,11 @@ function PermissionsPage() {
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState('');
 
-  const { data: members = [], isLoading } = usePermissionMembers(clubId);
+  const {
+    data: members = [],
+    isLoading,
+    isError,
+  } = usePermissionMembers(clubId);
   const { data: candidates = [], isLoading: candidatesLoading } =
     usePermissionCandidates(clubId, query.trim());
   const { data: logs = [] } = usePermissionLogs(
@@ -60,6 +64,7 @@ function PermissionsPage() {
       <PermissionsView
         members={members}
         isLoading={isLoading}
+        isError={isError}
         onSelect={setEditing}
         onAdd={() => setAdding(true)}
       />

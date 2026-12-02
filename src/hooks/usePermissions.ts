@@ -73,6 +73,10 @@ export function useUpdateMemberAccess(clubId: string) {
       }
     },
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: [PERMISSIONS_KEY, clubId] }),
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: [PERMISSIONS_KEY, clubId] }),
+        // 자기 자신을 고쳤을 때 메뉴와 화면 가드가 바로 바뀌도록 내 회원 정보도 비운다 (useClubMember 키)
+        queryClient.invalidateQueries({ queryKey: ['clubMember', clubId] }),
+      ]),
   });
 }

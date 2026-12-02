@@ -44,7 +44,8 @@ export default withAuth(async function handler(
   try {
     const rows = await prisma.clubPermissionLog.findMany({
       where: { clubId: clubIdNumber, targetMemberId: targetId },
-      orderBy: { createdAt: 'desc' },
+      // 한 번의 저장은 createdAt이 같으니 id가 큰 것(나중에 쓴 것)을 앞에 둔다
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: LOG_LIMIT,
     });
 

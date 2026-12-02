@@ -313,6 +313,93 @@ describe('권한 관리 API — 저장', () => {
     expect(order.indexOf('lock')).toBeLessThan(order.indexOf('count'));
   });
 
+  describe('잠근 뒤 다시 읽은 대상으로 판단한다', () => {
+    /** 잠금 쿼리가 도는 사이 다른 요청이 대상 행을 바꿔 커밋한 것을 흉내 낸다 */
+    const changeDuringLock = (change: () => void) =>
+      jest.spyOn(fakeDb.prisma, '$queryRaw').mockImplementation(async () => {
+        change();
+        return [];
+      });
+
+    it('기록의 이전 값은 잠근 뒤 다시 읽은 값이다', async () => {
+      fakeDb.addMember({ id: 1, name: '가나다' });
+      changeDuringLock(() => {
+        saved(1).permissions = ['LESSON'];
+      });
+      // 미리 읽은 값(빈 영역)과 비교했다면 PERMISSION 기록이 한 줄 생긴다
+      const res = await putAccess(1, {
+        position: null,
+        isAdmin: false,
+        permissions: ['LESSON'],
+      });
+      expect(res.statusCode).toBe(200);
+      expect(fakeDb.state.permissionLogs).toEqual([]);
+    });
+
+    it('잠그는 사이 대상이 탈퇴했으면 404이고 저장하지 않는다', async () => {
+      fakeDb.addMember({ id: 1, name: '가나다' });
+      changeDuringLock(() => {
+        saved(1).status = 'LEFT';
+      });
+      const res = await putAccess(1, {
+        position: null,
+        isAdmin: false,
+        permissions: ['LESSON'],
+      });
+      expect(res.statusCode).toBe(404);
+      expect(res.body.error).toBe('회원을 찾을 수 없습니다');
+      expect(saved(1).permissions).toEqual([]);
+      expect(fakeDb.state.permissionLogs).toEqual([]);
+    });
+
+    it('옛 직책 허용도 잠근 뒤의 직책으로 따진다', async () => {
+      fakeDb.addMember({ id: 1, name: '가나다', position: '고문' });
+      changeDuringLock(() => {
+        saved(1).position = null;
+      });
+      const res = await putAccess(1, {
+        position: '고문',
+        isAdmin: false,
+        permissions: [],
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.body.error).toBe('직책을 목록에서 골라주세요');
+    });
+
+    it('잠금은 대상 행 번호와 함께 요청한다', async () => {
+      fakeDb.addMember({ id: 1, name: '가나다' });
+      const spy = jest
+        .spyOn(fakeDb.prisma, '$queryRaw')
+        .mockImplementation(async () => []);
+      await putAccess(1, { position: null, isAdmin: false, permissions: [] });
+      const values = (spy.mock.calls[0] as unknown[]).slice(1);
+      expect(values).toEqual([CLUB_ID, 1]);
+    });
+  });
+
+  it('모양이 틀린 요청은 400과 한국어 메시지', async () => {
+    fakeDb.addMember({ id: 1, name: '가나다' });
+    const wrongType = await putAccess(1, {
+      position: null,
+      isAdmin: 'yes',
+      permissions: [],
+    });
+    expect(wrongType.statusCode).toBe(400);
+    expect(wrongType.body.error).toBe('잘못된 요청입니다');
+
+    const missing = await putAccess(1, { position: null });
+    expect(missing.statusCode).toBe(400);
+    expect(missing.body.error).toBe('잘못된 요청입니다');
+
+    const tooLong = await putAccess(1, {
+      position: '가'.repeat(21),
+      isAdmin: false,
+      permissions: [],
+    });
+    expect(tooLong.statusCode).toBe(400);
+    expect(tooLong.body.error).toBe('직책은 20자 이내로 입력해주세요');
+  });
+
   it('탈퇴 회원은 404', async () => {
     fakeDb.addMember({ id: 1, name: '가나다', status: 'LEFT' });
     const res = await putAccess(1, {
@@ -381,6 +468,28 @@ describe('권한 관리 API — 기록', () => {
       createdAt: '2026-02-01T00:00:00.000Z',
     });
     expect(logs[1].actorName).toBeNull();
+  });
+
+  it('한 번 저장한 기록은 새 저장이 먼저, 한 저장 안에서는 권한·직책·관리자 순', async () => {
+    fakeDb.addMember({ id: 1, name: '가나다' });
+    await putAccess(1, {
+      position: '재무',
+      isAdmin: true,
+      permissions: ['LESSON'],
+    });
+    await putAccess(1, { position: '총무', isAdmin: false, permissions: [] });
+    const logs = (await getLogs(1)).body.data.logs;
+    // 둘째 저장(권한·직책·관리자 순)이 먼저, 첫째 저장이 그 뒤
+    expect(logs.map((l) => l.field)).toEqual([
+      'PERMISSION',
+      'POSITION',
+      'ROLE',
+      'PERMISSION',
+      'POSITION',
+      'ROLE',
+    ]);
+    expect(new Set(logs.map((l) => l.id)).size).toBe(6);
+    expect(logs.slice(0, 3).every((l) => l.after !== '재무')).toBe(true);
   });
 
   it('최근 20건만 준다', async () => {

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
+import matchableMembersHandler from '@/pages/api/clubs/[id]/membership-fee/matchable-members';
 import dashboardHandler from '@/pages/api/clubs/[id]/membership-fee/dashboard';
 import bulkUnconfirmHandler from '@/pages/api/clubs/[id]/membership-fee/records/bulk-unconfirm';
 import unpaidHandler from '@/pages/api/clubs/[id]/membership-fee/unpaid';
@@ -51,6 +52,7 @@ beforeEach(() => {
 describe.each([
   ['dashboard', dashboardHandler, 'GET'],
   ['unpaid', unpaidHandler, 'GET'],
+  ['matchable-members', matchableMembersHandler, 'GET'],
   ['bulk-unconfirm', bulkUnconfirmHandler, 'POST'],
 ] as [string, Handler, string][])(
   '%s — 회비 정산 영역',

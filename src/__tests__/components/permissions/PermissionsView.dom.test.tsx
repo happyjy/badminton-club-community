@@ -69,4 +69,20 @@ describe('PermissionsView — 권한 관리 표', () => {
     fireEvent.click(screen.getByRole('button', { name: '사람 추가' }));
     expect(onAdd).toHaveBeenCalled();
   });
+
+  it('목록을 불러오지 못하면 빈 목록 안내 대신 오류 안내를 보인다', () => {
+    render(
+      <PermissionsView
+        members={[]}
+        isLoading={false}
+        isError
+        onSelect={jest.fn()}
+        onAdd={jest.fn()}
+      />
+    );
+    expect(screen.getByText('목록을 불러오지 못했습니다')).toBeTruthy();
+    expect(
+      screen.queryByText('직책이나 권한을 가진 사람이 없습니다.')
+    ).toBeNull();
+  });
 });

@@ -234,10 +234,16 @@ function createFakeFeeDb() {
     },
     clubPermissionLog: {
       createMany: async ({ data }: { data: Row[] }) => {
-        const created = data.map((row) => ({
+        // 한 번에 만든 행끼리도 id는 서로 다르고 차례로 커진다 (SERIAL처럼)
+        const createdAt = new Date();
+        const lastId = state.permissionLogs.reduce(
+          (max, log) => Math.max(max, log.id as number),
+          0
+        );
+        const created = data.map((row, index) => ({
           ...row,
-          id: state.permissionLogs.length + 1,
-          createdAt: new Date(),
+          id: lastId + index + 1,
+          createdAt,
         }));
         state.permissionLogs.push(...created);
         return { count: created.length };
@@ -247,7 +253,7 @@ function createFakeFeeDb() {
         take,
       }: {
         where?: Where;
-        orderBy?: { createdAt: 'desc' };
+        orderBy?: { createdAt?: 'desc'; id?: 'desc' }[];
         take?: number;
       } = {}) => {
         // 최신 순. createdAt이 같으면 나중에 쓴 것(id가 큰 것)이 앞이다

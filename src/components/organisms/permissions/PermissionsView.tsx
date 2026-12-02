@@ -2,6 +2,7 @@ import { Check, Plus } from 'lucide-react';
 
 import { Button } from '@/components/atoms/buttons/Button';
 import { StatusChip } from '@/components/atoms/StatusChip';
+import { EmptyState } from '@/components/molecules/EmptyState';
 import { Column, DataTable } from '@/components/organisms/table/DataTable';
 import { Toolbar } from '@/components/organisms/table/Toolbar';
 
@@ -17,6 +18,8 @@ import { Role, Status } from '@/types/enums';
 interface PermissionsViewProps {
   members: PermissionMember[];
   isLoading: boolean;
+  /** 목록을 불러오지 못했을 때. 빈 목록 안내 대신 오류 안내를 보여 준다 */
+  isError?: boolean;
   onSelect: (member: PermissionMember) => void;
   onAdd: () => void;
 }
@@ -67,13 +70,14 @@ const columns: Column<PermissionMember>[] = [
 export function PermissionsView({
   members,
   isLoading,
+  isError = false,
   onSelect,
   onAdd,
 }: PermissionsViewProps) {
   return (
     <>
       <Toolbar
-        summary={isLoading ? undefined : `총 ${members.length}명`}
+        summary={isLoading || isError ? undefined : `총 ${members.length}명`}
         actions={
           <Button size="sm" onClick={onAdd}>
             <Plus aria-hidden className="mr-1 h-4 w-4" />
@@ -81,24 +85,28 @@ export function PermissionsView({
           </Button>
         }
       />
-      <DataTable
-        aria-label="권한 관리"
-        rows={members}
-        rowKey={(m) => m.clubMemberId}
-        columns={columns}
-        list={{
-          title: (m) => m.name ?? '(이름 없음)',
-          subtitle: (m) =>
-            [m.position, areaNames(m)].filter(Boolean).join(' · '),
-          trailing: (m) => <StatusBadge status={m.status} />,
-        }}
-        onRowClick={onSelect}
-        empty={
-          isLoading
-            ? '불러오는 중이에요.'
-            : '직책이나 권한을 가진 사람이 없습니다.'
-        }
-      />
+      {isError ? (
+        <EmptyState title="목록을 불러오지 못했습니다" />
+      ) : (
+        <DataTable
+          aria-label="권한 관리"
+          rows={members}
+          rowKey={(m) => m.clubMemberId}
+          columns={columns}
+          list={{
+            title: (m) => m.name ?? '(이름 없음)',
+            subtitle: (m) =>
+              [m.position, areaNames(m)].filter(Boolean).join(' · '),
+            trailing: (m) => <StatusBadge status={m.status} />,
+          }}
+          onRowClick={onSelect}
+          empty={
+            isLoading
+              ? '불러오는 중이에요.'
+              : '직책이나 권한을 가진 사람이 없습니다.'
+          }
+        />
+      )}
     </>
   );
 }
