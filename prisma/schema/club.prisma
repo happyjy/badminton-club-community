@@ -27,6 +27,9 @@ model Club {
   coupleHistories      CoupleHistory[]
   paymentUploadBatches PaymentUploadBatch[]
   paymentRecords       PaymentRecord[]
+
+  // 권한 변경 기록
+  permissionLogs       ClubPermissionLog[]
 }
 
 model ClubMember {
@@ -57,6 +60,8 @@ model ClubMember {
   positionOrder            Int?
   /// 회비 대상 아님 (코치 등). 납부 현황·내보내기·미납자 목록에서 뺀다.
   feeExcluded              Boolean   @default(false)
+  /// 쓸 수 있는 영역 (MEMBERSHIP_FEE·LESSON·PERMISSION_ADMIN). 승인 상태에서만 동작한다.
+  permissions              String[]  @default([])
 
   // Relations
   guestComments            GuestComment[]
@@ -69,6 +74,9 @@ model ClubMember {
   posts                    Post[]                @relation("PostAuthor")
   postComments             PostComment[]         @relation("PostCommentAuthor")
   tournamentEntries        TournamentEntry[]     @relation("TournamentEntryMember")
+  // 권한 변경 기록
+  permissionLogsAsTarget        ClubPermissionLog[]   @relation("PermissionLogTarget")
+  permissionLogsAsActor         ClubPermissionLog[]   @relation("PermissionLogActor")
   // 회비 정산
   memberFeeType                 MemberFeeType?
   coupleMembers                 CoupleMember[]
@@ -86,3 +94,25 @@ model ClubMember {
 
   @@unique([clubId, userId])
 } 
+
+/// 권한 관리 화면에서 바뀐 것 한 건. 한 번 저장에 바뀐 칸마다 한 줄.
+model ClubPermissionLog {
+  id             Int      @id @default(autoincrement())
+  clubId         Int
+  /// 바뀐 사람 (ClubMember)
+  targetMemberId Int
+  /// 바꾼 사람 (ClubMember). 마이그레이션이 채운 첫 권한은 null
+  actorMemberId  Int?
+  /// 'ROLE' | 'PERMISSION' | 'POSITION'
+  field          String
+  /// 예: 'ADMIN', 'MEMBERSHIP_FEE,PERMISSION_ADMIN', '총무'
+  before         String?
+  after          String?
+  createdAt      DateTime @default(now())
+
+  club   Club        @relation(fields: [clubId], references: [id])
+  target ClubMember  @relation("PermissionLogTarget", fields: [targetMemberId], references: [id])
+  actor  ClubMember? @relation("PermissionLogActor", fields: [actorMemberId], references: [id])
+
+  @@index([clubId, targetMemberId, createdAt])
+}
