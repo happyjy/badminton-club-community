@@ -1,6 +1,12 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 
-import { diffAccess, permissionsToLogValue } from '@/lib/permissionChanges';
+import {
+  diffAccess,
+  lockPermissionAdmins,
+  permissionsToLogValue,
+} from '@/lib/permissionChanges';
+
+import type { Prisma } from '@prisma/client';
 
 describe('diffAccess', () => {
   it('바뀐 칸만, 정해진 순서로 기록한다', () => {
@@ -53,5 +59,24 @@ describe('diffAccess', () => {
 describe('permissionsToLogValue', () => {
   it('빈 목록은 빈 문자열이다', () => {
     expect(permissionsToLogValue([])).toBe('');
+  });
+});
+
+describe('lockPermissionAdmins', () => {
+  it('권한 관리를 가진 행과 대상 행을 함께 잠근다', async () => {
+    const queryRaw = jest.fn(async () => [] as unknown[]);
+    const tx = { $queryRaw: queryRaw } as unknown as Prisma.TransactionClient;
+
+    await lockPermissionAdmins(tx, 3, 42);
+
+    const [strings, ...values] = queryRaw.mock.calls[0] as unknown as [
+      TemplateStringsArray,
+      ...unknown[],
+    ];
+    const sql = strings.join('?');
+    expect(sql).toContain('\'PERMISSION_ADMIN\' = ANY("permissions")');
+    expect(sql).toContain('OR "id" = ?');
+    expect(sql).toContain('FOR UPDATE');
+    expect(values).toEqual([3, 42]);
   });
 });

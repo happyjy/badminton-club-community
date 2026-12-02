@@ -55,12 +55,16 @@ export function diffAccess(
   return entries;
 }
 
-/** 권한 관리를 가진 회원 행을 잠가, 동시에 마지막 사람을 빼는 요청이 겹치지 않게 한다 */
+/**
+ * 권한 관리를 가진 회원 행과 바꿀 대상 행을 함께 잠가, 동시에 마지막 사람을 빼는 요청이 겹치지 않게 한다.
+ * 잠근 뒤에 대상을 트랜잭션 안에서 다시 읽어 그 값으로 판단한다.
+ */
 export async function lockPermissionAdmins(
   tx: Prisma.TransactionClient,
-  clubId: number
+  clubId: number,
+  targetMemberId: number
 ): Promise<void> {
-  await tx.$queryRaw`SELECT "id" FROM "ClubMember" WHERE "clubId" = ${clubId} AND 'PERMISSION_ADMIN' = ANY("permissions") ORDER BY "id" FOR UPDATE`;
+  await tx.$queryRaw`SELECT "id" FROM "ClubMember" WHERE "clubId" = ${clubId} AND ('PERMISSION_ADMIN' = ANY("permissions") OR "id" = ${targetMemberId}) ORDER BY "id" FOR UPDATE`;
 }
 
 /** 지정한 회원을 뺀, 권한 관리를 가진 승인 회원 수 */

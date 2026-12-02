@@ -22,6 +22,12 @@ import { Role } from '@/types/enums';
 /** 저장 뒤 권한 관리를 가진 사람이 0명이 되면 트랜잭션을 되돌리는 신호 */
 class LastPermissionAdminError extends Error {}
 
+/** 잠근 뒤 다시 읽었더니 대상이 없거나 승인·휴가가 아닐 때 트랜잭션을 되돌리는 신호 */
+class MemberNotFoundError extends Error {}
+
+/** 잠근 뒤 다시 읽은 대상에게 목록 밖 직책을 보냈을 때 트랜잭션을 되돌리는 신호 */
+class InvalidPositionError extends Error {}
+
 export default withAuth(async function handler(
   req: NextApiRequest & { user: { id: number } },
   res: NextApiResponse
@@ -65,14 +71,14 @@ export default withAuth(async function handler(
     }
     const { position, isAdmin, permissions } = parseResult.data;
 
-    const target = await prisma.clubMember.findFirst({
-      where: {
-        id: targetId,
-        clubId: clubIdNumber,
-        status: { in: [APPROVED_STATUS, 'ON_LEAVE'] },
-      },
-    });
-    if (!target) {
+    const targetWhere = {
+      id: targetId,
+      clubId: clubIdNumber,
+      status: { in: [APPROVED_STATUS, 'ON_LEAVE'] },
+    };
+    // 이른 404를 위한 미리 보기. 실제 판단은 잠근 뒤 트랜잭션 안에서 다시 읽은 값으로 한다.
+    const preview = await prisma.clubMember.findFirst({ where: targetWhere });
+    if (!preview) {
       return res
         .status(404)
         .json({ error: '회원을 찾을 수 없습니다', status: 404 });
@@ -82,7 +88,7 @@ export default withAuth(async function handler(
     if (
       position !== null &&
       !isClubPosition(position) &&
-      position !== (target.position ?? null)
+      position !== (preview.position ?? null)
     ) {
       return res
         .status(400)
@@ -100,7 +106,18 @@ export default withAuth(async function handler(
     let saved;
     try {
       saved = await prisma.$transaction(async (tx) => {
-        await lockPermissionAdmins(tx, clubIdNumber);
+        await lockPermissionAdmins(tx, clubIdNumber, targetId);
+
+        const target = await tx.clubMember.findFirst({ where: targetWhere });
+        if (!target) throw new MemberNotFoundError();
+
+        if (
+          position !== null &&
+          !isClubPosition(position) &&
+          position !== (target.position ?? null)
+        ) {
+          throw new InvalidPositionError();
+        }
 
         const targetKeepsPermissionAdmin =
           target.status === APPROVED_STATUS &&
@@ -144,6 +161,16 @@ export default withAuth(async function handler(
         return res
           .status(400)
           .json({ error: LAST_PERMISSION_ADMIN_ERROR, status: 400 });
+      }
+      if (error instanceof MemberNotFoundError) {
+        return res
+          .status(404)
+          .json({ error: '회원을 찾을 수 없습니다', status: 404 });
+      }
+      if (error instanceof InvalidPositionError) {
+        return res
+          .status(400)
+          .json({ error: '직책을 목록에서 골라주세요', status: 400 });
       }
       throw error;
     }

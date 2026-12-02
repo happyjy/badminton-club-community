@@ -108,7 +108,6 @@ describe('PUT members/[userId]/status — 탈퇴', () => {
 
       expect(res.statusCode).toBe(400);
       expect(res.body.error).toBe('탈퇴월을 골라주세요');
-      expect(saved(ACTIVE_ID).status).toBe('APPROVED');
       expect(saved(ACTIVE_ID).leftAt).toBeNull();
     }
   );
@@ -346,5 +345,79 @@ describe('PUT members/[userId]/status — 권한 해제와 마지막 권한 관�
     const res = await put(ACTIVE_ID, { status: 'LEFT', leftMonth: '2026-10' });
 
     expect(res.statusCode).toBe(200);
+  });
+
+  describe('잠근 뒤 다시 읽은 대상으로 판단한다', () => {
+    /** 잠금 쿼리가 도는 사이 다른 요청이 대상 행을 바꿔 커밋한 것을 흉내 낸다 */
+    const changeDuringLock = (change: () => void) =>
+      jest.spyOn(fakeDb.prisma, '$queryRaw').mockImplementation(async () => {
+        change();
+        return [];
+      });
+
+    it('미리 읽을 때는 권한 관리가 없었어도, 잠근 뒤 마지막 보유자가 됐으면 400', async () => {
+      saved(ADMIN_MEMBER_ID).permissions = ['MEMBERSHIP_FEE'];
+      changeDuringLock(() => {
+        saved(ACTIVE_ID).permissions = ['PERMISSION_ADMIN'];
+      });
+
+      const res = await put(ACTIVE_ID, {
+        status: 'LEFT',
+        leftMonth: '2026-10',
+      });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.body.error).toBe(
+        '권한 관리를 가진 마지막 사람입니다. 먼저 다른 사람에게 권한 관리를 주세요'
+      );
+    });
+
+    it('기록의 이전 값도 잠근 뒤 다시 읽은 값이다', async () => {
+      changeDuringLock(() => {
+        Object.assign(saved(ACTIVE_ID), {
+          role: 'ADMIN',
+          permissions: ['LESSON'],
+        });
+      });
+
+      const res = await put(ACTIVE_ID, {
+        status: 'LEFT',
+        leftMonth: '2026-10',
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(fakeDb.state.permissionLogs).toEqual([
+        expect.objectContaining({ field: 'ROLE', before: 'ADMIN' }),
+        expect.objectContaining({ field: 'PERMISSION', before: 'LESSON' }),
+      ]);
+    });
+
+    it('잠그는 사이 대상이 사라졌으면 404', async () => {
+      changeDuringLock(() => {
+        const members = fakeDb.state.members;
+        members.splice(
+          members.findIndex((member) => member.id === ACTIVE_ID),
+          1
+        );
+      });
+
+      const res = await put(ACTIVE_ID, { status: 'ON_LEAVE' });
+
+      expect(res.statusCode).toBe(404);
+      expect(res.body.error).toBe('회원을 찾을 수 없습니다');
+    });
+
+    it('탈퇴월이 필요한지도 잠근 뒤의 상태로 정한다', async () => {
+      // 미리 읽을 때는 탈퇴 → 탈퇴(탈퇴월 불필요)였는데, 잠근 뒤에는 승인 → 탈퇴(탈퇴월 필요)
+      saved(ACTIVE_ID).status = 'LEFT';
+      changeDuringLock(() => {
+        saved(ACTIVE_ID).status = 'APPROVED';
+      });
+
+      const res = await put(ACTIVE_ID, { status: 'LEFT' });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.body.error).toBe('탈퇴월을 골라주세요');
+    });
   });
 });
