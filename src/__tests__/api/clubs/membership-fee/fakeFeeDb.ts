@@ -67,6 +67,8 @@ function emptyState(): State {
         role: 'ADMIN',
         status: 'APPROVED',
         name: '관리자',
+        position: null,
+        positionOrder: null,
         permissions: ['MEMBERSHIP_FEE'],
         feeObligationStartAt: new Date(2025, 0, 1),
         leftAt: null,
@@ -99,6 +101,12 @@ function matchesCondition(value: unknown, condition: unknown): boolean {
   const cond = condition as Record<string, unknown>;
   if ('in' in cond && !(cond.in as unknown[]).includes(value)) return false;
   if ('not' in cond && matchesCondition(value, cond.not)) return false;
+  if (
+    'contains' in cond &&
+    !(typeof value === 'string' && value.includes(cond.contains as string))
+  ) {
+    return false;
+  }
   if ('has' in cond && !(Array.isArray(value) && value.includes(cond.has))) {
     return false;
   }
@@ -185,23 +193,33 @@ function createFakeFeeDb() {
 
   const prisma = {
     clubMember: {
-      findFirst: async ({ where }: { where?: Where } = {}) =>
-        state.members.find((m) => matches(m, where)) ?? null,
+      // 실제 Prisma처럼 복사본을 돌려준다 (이후 update가 읽어 둔 값을 바꾸면 안 된다)
+      findFirst: async ({ where }: { where?: Where } = {}) => {
+        const member = state.members.find((m) => matches(m, where));
+        return member ? { ...member } : null;
+      },
       findUnique: async ({ where }: { where: Where }) => {
         // 복합 키(clubId_userId)는 풀어서 비교한다
         const flat = (where.clubId_userId as Where | undefined) ?? where;
-        return state.members.find((m) => matches(m, flat)) ?? null;
+        const member = state.members.find((m) => matches(m, flat));
+        return member ? { ...member } : null;
       },
       findMany: async ({
         where,
         orderBy,
-      }: { where?: Where; orderBy?: { name?: 'asc' | 'desc' } } = {}) => {
+        take,
+      }: {
+        where?: Where;
+        orderBy?: { name?: 'asc' | 'desc' };
+        take?: number;
+      } = {}) => {
         const found = state.members.filter((m) => matches(m, where));
-        return orderBy?.name
+        const sorted = orderBy?.name
           ? [...found].sort((a, b) =>
               String(a.name ?? '').localeCompare(String(b.name ?? ''), 'ko-KR')
             )
           : found;
+        return take === undefined ? sorted : sorted.slice(0, take);
       },
       count: async ({ where }: { where?: Where } = {}) =>
         state.members.filter((m) => matches(m, where)).length,
@@ -442,6 +460,8 @@ function createFakeFeeDb() {
         role: 'MEMBER',
         status: 'APPROVED',
         permissions: [],
+        position: null,
+        positionOrder: null,
         feeObligationStartAt: new Date(2025, 0, 1),
         leftAt: null,
         feeExcluded: false,
