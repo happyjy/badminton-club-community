@@ -109,9 +109,9 @@ describe('직접 추가한 납부 목록', () => {
     expect(res.body.data.payments[1].reason).toBe('다른 계좌로 보냄');
   });
 
-  it('관리자가 아니면 403이다', async () => {
+  it('회비 정산 영역이 없으면 403이다', async () => {
     const admin = fakeDb.state.members.find((m) => m.id === ADMIN_MEMBER_ID);
-    if (admin) admin.role = 'MEMBER';
+    if (admin) admin.permissions = [];
 
     const res = await call(paymentsHandler, 'GET');
 

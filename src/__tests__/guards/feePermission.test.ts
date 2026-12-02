@@ -29,4 +29,27 @@ describe('회비 API 권한', () => {
       []
     );
   });
+
+  it('회원 회비 API도 ADMIN을 직접 확인하지 않고 회비 정산 영역을 검사한다', () => {
+    const base = 'src/pages/api/clubs/[id]/members/[userId]';
+    const files = [
+      'fee-obligation.ts',
+      'fee-history.ts',
+      'leaves/index.ts',
+      'leaves/[leaveId].ts',
+      'manual-payments/index.ts',
+      'manual-payments/[paymentId].ts',
+      'manual-payments/suggest.ts',
+    ];
+    const offenders = files.filter((file) => {
+      const code = fs.readFileSync(
+        path.join(process.cwd(), base, file),
+        'utf8'
+      );
+      return (
+        /Role\.ADMIN|'ADMIN'/.test(code) || !code.includes("'MEMBERSHIP_FEE'")
+      );
+    });
+    expect(offenders).toEqual([]);
+  });
 });

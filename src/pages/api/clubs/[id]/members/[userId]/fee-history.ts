@@ -2,7 +2,6 @@ import { PaymentRecordStatus } from '@prisma/client';
 import { NextApiRequest, NextApiResponse } from 'next';
 
 import { isActiveMemberStatus } from '@/constants/memberStatus';
-import { APPROVED_STATUS } from '@/lib/clubAuth';
 import { feeRateSettingsFromTypes } from '@/lib/membership-fee/confirmPlanner';
 import {
   wasCoupleAt,
@@ -18,11 +17,11 @@ import { buildMemberYearStatus } from '@/lib/membership-fee/memberYearStatus';
 import { loadMemberYearData } from '@/lib/membership-fee/memberYearStatusLoader';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/lib/session';
-import { Role } from '@/types/enums';
 import type {
   FeeHistoryMonth,
   MemberFeeHistory,
 } from '@/types/membership-fee.types';
+import { hasClubPermission } from '@/utils/permissions';
 
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
@@ -31,7 +30,7 @@ const PENDING_STATUSES: PaymentRecordStatus[] = ['MATCHED', 'ERROR'];
 
 /**
  * GET ?year=: 회원 한 명의 한 해 납부 이력.
- * 회원 상세(임원)와 내 회비(본인)가 같이 쓴다. 임원이거나 본인(승인·휴가)만 읽는다.
+ * 회원 상세(회비 정산 권한자)와 내 회비(본인)가 같이 쓴다. 회비 정산 영역이 있거나 본인(승인·휴가)만 읽는다.
  */
 export default withAuth(async function handler(
   req: NextApiRequest & { user: { id: number } },
@@ -66,11 +65,10 @@ export default withAuth(async function handler(
   const requester = await prisma.clubMember.findUnique({
     where: { clubId_userId: { clubId, userId: req.user.id } },
   });
-  const isAdmin =
-    requester?.role === Role.ADMIN && requester?.status === APPROVED_STATUS;
+  const canManageFee = hasClubPermission(requester, 'MEMBERSHIP_FEE');
   const isSelf =
     req.user.id === userId && isActiveMemberStatus(requester?.status);
-  if (!isAdmin && !isSelf) {
+  if (!canManageFee && !isSelf) {
     return res.status(403).json({
       error: '권한이 없습니다',
       status: 403,
@@ -219,7 +217,7 @@ export default withAuth(async function handler(
               depositor && depositor !== memberName ? depositor : null,
             manualReason:
               payment.paymentRecordId == null
-                ? visibleManualReason(payment.manualReason, isAdmin)
+                ? visibleManualReason(payment.manualReason, canManageFee)
                 : null,
           };
         }),

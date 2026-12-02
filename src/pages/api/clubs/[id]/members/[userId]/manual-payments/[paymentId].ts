@@ -1,9 +1,8 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 
-import { APPROVED_STATUS } from '@/lib/clubAuth';
+import { authorizeClubPermission } from '@/lib/clubAuth';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/lib/session';
-import { Role } from '@/types/enums';
 
 /**
  * DELETE: 직접 추가한 납부(통장 입금 없음) 1건을 지운다 (관리자).
@@ -34,20 +33,13 @@ export default withAuth(async function handler(
     });
   }
 
-  const adminMember = await prisma.clubMember.findFirst({
-    where: {
-      clubId,
-      userId: req.user.id,
-      role: Role.ADMIN,
-      status: APPROVED_STATUS,
-    },
-  });
-  if (!adminMember) {
-    return res.status(403).json({
-      error: '권한이 없습니다',
-      status: 403,
-    });
-  }
+  const actor = await authorizeClubPermission(
+    res,
+    req.user.id,
+    clubId,
+    'MEMBERSHIP_FEE'
+  );
+  if (!actor) return;
 
   try {
     const member = await prisma.clubMember.findUnique({

@@ -155,3 +155,23 @@ export async function authorizeClubPermission(
     throw e;
   }
 }
+
+/**
+ * 승인된 관리자이거나 해당 영역이 있는 승인된 회원이면 통과한다. 아니면 ClubAuthError(403)를 던진다.
+ * 회원 기본 정보처럼 관리자도 보던 읽기 API를 영역 보유자에게도 열 때 쓴다.
+ */
+export async function requireClubAdminOrPermission(
+  userId: number,
+  clubId: number,
+  permission: ClubPermission
+): Promise<ClubMemberContext> {
+  const member = await findMember(userId, clubId);
+  if (
+    !member ||
+    member.status !== APPROVED_STATUS ||
+    (member.role !== 'ADMIN' && !member.permissions.includes(permission))
+  ) {
+    throw new ClubAuthError('권한이 없습니다', 403);
+  }
+  return member;
+}

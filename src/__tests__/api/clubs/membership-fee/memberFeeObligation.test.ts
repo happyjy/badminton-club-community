@@ -53,6 +53,16 @@ beforeEach(() => {
   });
 });
 
+describe('PATCH members/[userId]/fee-obligation — 권한', () => {
+  it('영역이 없는 관리자는 시작월을 못 바꾼다', async () => {
+    fakeDb.state.members[0].permissions = [];
+    const res = await patch({
+      feeObligationStartAt: '2026-01-01T00:00:00.000Z',
+    });
+    expect(res.statusCode).toBe(403);
+  });
+});
+
 describe('PATCH members/[userId]/fee-obligation — 직책', () => {
   it('직책과 정렬 순서를 저장한다', async () => {
     const res = await patch({ position: ' 총무 ', positionOrder: 3 });

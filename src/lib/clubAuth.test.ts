@@ -10,6 +10,7 @@ import {
   ClubAuthError,
   requireActiveClubMember,
   requireClubAdmin,
+  requireClubAdminOrPermission,
   authorizeClubPermission,
   requireClubMember,
   requireClubPermission,
@@ -191,5 +192,46 @@ describe('authorizeClubPermission', () => {
       error: '권한이 없습니다',
       status: 403,
     });
+  });
+});
+
+describe('requireClubAdminOrPermission', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('승인 관리자 통과, 영역 있는 일반 회원 통과, 둘 다 아니면 403', async () => {
+    findUnique.mockResolvedValue({ ...APPROVED_MEMBER, role: 'ADMIN' });
+    await expect(
+      requireClubAdminOrPermission(1, 2, 'MEMBERSHIP_FEE')
+    ).resolves.toMatchObject({ id: 10 });
+
+    findUnique.mockResolvedValue({
+      ...APPROVED_MEMBER,
+      permissions: ['MEMBERSHIP_FEE'],
+    });
+    await expect(
+      requireClubAdminOrPermission(1, 2, 'MEMBERSHIP_FEE')
+    ).resolves.toMatchObject({ id: 10 });
+
+    findUnique.mockResolvedValue(APPROVED_MEMBER);
+    await expect(
+      requireClubAdminOrPermission(1, 2, 'MEMBERSHIP_FEE')
+    ).rejects.toMatchObject({ status: 403, message: '권한이 없습니다' });
+  });
+
+  it('승인 상태가 아닌 관리자와 비회원은 403', async () => {
+    findUnique.mockResolvedValue({
+      ...APPROVED_MEMBER,
+      role: 'ADMIN',
+      status: 'ON_LEAVE',
+    });
+    await expect(
+      requireClubAdminOrPermission(1, 2, 'MEMBERSHIP_FEE')
+    ).rejects.toMatchObject({ status: 403 });
+    findUnique.mockResolvedValue(null);
+    await expect(
+      requireClubAdminOrPermission(1, 2, 'MEMBERSHIP_FEE')
+    ).rejects.toMatchObject({ status: 403 });
   });
 });
