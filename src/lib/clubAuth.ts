@@ -1,3 +1,4 @@
+import type { ClubPermission } from '@/constants/clubPermissions';
 import {
   ACTIVE_MEMBER_STATUSES,
   isActiveMemberStatus,
@@ -5,13 +6,14 @@ import {
 import { prisma } from '@/lib/prisma';
 import { getAuthUser } from '@/lib/session';
 
-import type { NextApiRequest } from 'next';
+import type { NextApiRequest, NextApiResponse } from 'next';
 
 export type ClubMemberContext = {
   id: number;
   role: string;
   status: string;
   name: string | null;
+  permissions: string[];
 };
 
 /**
@@ -41,7 +43,13 @@ async function findMember(
 ): Promise<ClubMemberContext | null> {
   return prisma.clubMember.findUnique({
     where: { clubId_userId: { clubId, userId } },
-    select: { id: true, role: true, status: true, name: true },
+    select: {
+      id: true,
+      role: true,
+      status: true,
+      name: true,
+      permissions: true,
+    },
   });
 }
 
@@ -105,4 +113,45 @@ export async function requireClubAdminRequest(
     throw new ClubAuthError('로그인이 필요합니다', 401);
   }
   return requireClubAdmin(user.id, clubId);
+}
+
+/**
+ * 승인된 회원이 해당 영역 권한을 가졌는지 확인한다. 아니면 ClubAuthError(403)를 던진다.
+ * 관리자(role) 여부는 보지 않는다. 영역은 회원 상태가 APPROVED일 때만 동작한다.
+ */
+export async function requireClubPermission(
+  userId: number,
+  clubId: number,
+  permission: ClubPermission
+): Promise<ClubMemberContext> {
+  const member = await findMember(userId, clubId);
+  if (
+    !member ||
+    member.status !== APPROVED_STATUS ||
+    !member.permissions.includes(permission)
+  ) {
+    throw new ClubAuthError('권한이 없습니다', 403);
+  }
+  return member;
+}
+
+/**
+ * requireClubPermission을 핸들러에서 쓰기 쉽게 감싼다.
+ * 막히면 `{ error, status }` 응답을 보내고 null을 돌려준다. 호출부는 `if (!actor) return;`로 끝낸다.
+ */
+export async function authorizeClubPermission(
+  res: NextApiResponse,
+  userId: number,
+  clubId: number,
+  permission: ClubPermission
+): Promise<ClubMemberContext | null> {
+  try {
+    return await requireClubPermission(userId, clubId, permission);
+  } catch (e) {
+    if (e instanceof ClubAuthError) {
+      res.status(e.status).json({ error: e.message, status: e.status });
+      return null;
+    }
+    throw e;
+  }
 }
