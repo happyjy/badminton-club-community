@@ -1,6 +1,6 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 
-import { APPROVED_STATUS } from '@/lib/clubAuth';
+import { authorizeClubPermission } from '@/lib/clubAuth';
 import {
   applyPlan,
   exemptReasonFor,
@@ -15,7 +15,6 @@ import { feeAmountOf } from '@/lib/membership-fee/transactionClassifier';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/lib/session';
 import { bulkConfirmSchema } from '@/schemas/membership-fee.schema';
-import { Role } from '@/types/enums';
 
 type YM = { year: number; month: number };
 
@@ -44,22 +43,14 @@ export default withAuth(async function handler(
 
   const clubIdNumber = Number(clubId);
 
-  // ADMIN 권한 확인
-  const adminMember = await prisma.clubMember.findFirst({
-    where: {
-      userId: req.user.id,
-      clubId: clubIdNumber,
-      role: Role.ADMIN,
-      status: APPROVED_STATUS,
-    },
-  });
-
-  if (!adminMember) {
-    return res.status(403).json({
-      error: '권한이 없습니다',
-      status: 403,
-    });
-  }
+  // 회비 정산 영역 확인
+  const actor = await authorizeClubPermission(
+    res,
+    req.user.id,
+    clubIdNumber,
+    'MEMBERSHIP_FEE'
+  );
+  if (!actor) return;
 
   try {
     const parseResult = bulkConfirmSchema.safeParse(req.body);
@@ -214,7 +205,7 @@ export default withAuth(async function handler(
             memberIds,
             selections: targets,
             resolve: plan.resolve,
-            confirmedById: adminMember.id,
+            confirmedById: actor.id,
           })
         );
         // 뒤의 건이 방금 확정한 달을 피하도록 납부 이력에 더한다.
