@@ -73,12 +73,10 @@ interface MemberFeeDetailViewProps {
   /** 저장에 성공하면 true. 그때 시트를 닫는다 */
   onSubmitLeave: (value: LeaveFormValue) => Promise<boolean>;
   onDeleteLeave: (leaveId: number) => void;
-  positionInput: string;
-  onChangePosition: (value: string) => void;
   /** 숫자 입력칸의 값 그대로 (비어 있으면 '') */
   positionOrderInput: string;
   onChangePositionOrder: (value: string) => void;
-  onSavePosition: () => void;
+  onSavePositionOrder: () => void;
   /** 있으면 다음 의무월로 옮기라고 안내한다 */
   orphanPayments: OrphanPayment[];
   onShiftPayments: () => void;
@@ -127,11 +125,9 @@ export function MemberFeeDetailView({
   onSaveLeftInfo,
   onSubmitLeave,
   onDeleteLeave,
-  positionInput,
-  onChangePosition,
   positionOrderInput,
   onChangePositionOrder,
-  onSavePosition,
+  onSavePositionOrder,
   orphanPayments,
   onShiftPayments,
   onToggleFeeExcluded,
@@ -279,17 +275,16 @@ export function MemberFeeDetailView({
         label="직책"
         footer="납부현황 내보내기의 비고에 적히고, 직책이 있는 회원이 표의 위쪽에 정렬 순서대로 나옵니다."
       >
-        <div className="space-y-3 px-4 py-3">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <FormField label="직책">
-              <Input
-                type="text"
-                value={positionInput}
-                onChange={(e) => onChangePosition(e.target.value)}
-                placeholder="회장, 총무, 재무, 감사, 이사 등"
-                maxLength={20}
-              />
-            </FormField>
+        <ListRow
+          title="직책"
+          trailing={
+            <span className="text-callout text-secondary">
+              {member.position || '없음'}
+            </span>
+          }
+        />
+        {member.position ? (
+          <div className="space-y-3 px-4 py-3">
             <FormField label="정렬 순서">
               <Input
                 type="number"
@@ -297,20 +292,25 @@ export function MemberFeeDetailView({
                 value={positionOrderInput}
                 onChange={(e) => onChangePositionOrder(e.target.value)}
                 placeholder="작을수록 위"
+                className="max-w-xs"
               />
             </FormField>
+            <Button
+              type="button"
+              size="sm"
+              onClick={onSavePositionOrder}
+              pending={saving}
+              pendingText="저장 중…"
+              pendingPosition="left"
+            >
+              정렬 순서 저장
+            </Button>
           </div>
-          <Button
-            type="button"
-            size="sm"
-            onClick={onSavePosition}
-            pending={saving}
-            pendingText="저장 중…"
-            pendingPosition="left"
-          >
-            직책 저장
-          </Button>
-        </div>
+        ) : (
+          <div className="px-4 py-3">
+            <p className={hintClass}>직책은 권한 관리에서 정합니다</p>
+          </div>
+        )}
       </ListGroup>
 
       {historySlot}

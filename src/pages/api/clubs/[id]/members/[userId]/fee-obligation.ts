@@ -6,7 +6,7 @@ import { withAuth } from '@/lib/session';
 import { ApiResponse, ClubMember } from '@/types';
 import { Role, Status } from '@/types/enums';
 
-/** PATCH: 회비 의무 시작일·탈퇴일·직책 설정 (관리자). 보낸 항목만 고친다 */
+/** PATCH: 회비 의무 시작일·탈퇴일·정렬 순서 설정 (회비 정산). 보낸 항목만 고친다. 직책은 권한 관리에서 정한다 */
 export default withAuth(async function handler(
   req: NextApiRequest & { user: { id: number } },
   res: NextApiResponse<ApiResponse<'clubMember', ClubMember>>
@@ -40,11 +40,10 @@ export default withAuth(async function handler(
   }
 
   const body = (req.body ?? {}) as Record<string, unknown>;
-  // 보낸 항목만 고친다. 직책만 저장할 때 시작일이 지워지지 않게.
+  // 보낸 항목만 고친다. 정렬 순서만 저장할 때 시작일이 지워지지 않게.
   const data: {
     feeObligationStartAt?: Date | null;
     leftAt?: Date | null;
-    position?: string | null;
     positionOrder?: number | null;
     feeExcluded?: boolean;
   } = {};
@@ -105,12 +104,7 @@ export default withAuth(async function handler(
     data.feeExcluded = body.feeExcluded;
   }
 
-  // 직책: 납부현황 내보내기의 비고와 정렬에 쓴다
-  if ('position' in body) {
-    const position =
-      typeof body.position === 'string' ? body.position.trim() : '';
-    data.position = position ? position.slice(0, 20) : null;
-  }
+  // 정렬 순서: 직책이 있는 회원이 납부현황표 위쪽에 나오는 순서. 직책 자체는 권한 관리에서 바꾼다
   if ('positionOrder' in body) {
     const raw = body.positionOrder;
     if (raw === null || raw === undefined || raw === '') {

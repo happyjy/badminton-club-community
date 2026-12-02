@@ -25,12 +25,12 @@ const MEMBER_ID = 1;
 const USER_ID = 1001;
 const START = new Date('2025-03-01T00:00:00.000Z');
 
-async function patch(body: unknown) {
+async function patch(body: unknown, userId = USER_ID) {
   const res = buildRes();
   await handler(
     {
       method: 'PATCH',
-      query: { id: String(CLUB_ID), userId: String(USER_ID) },
+      query: { id: String(CLUB_ID), userId: String(userId) },
       body,
     } as unknown as NextApiRequest,
     res as unknown as NextApiResponse
@@ -38,8 +38,8 @@ async function patch(body: unknown) {
   return res as { statusCode: number; body: { error?: string } };
 }
 
-const saved = () =>
-  fakeDb.state.members.find((member) => member.id === MEMBER_ID)!;
+const saved = (id = MEMBER_ID) =>
+  fakeDb.state.members.find((member) => member.id === id)!;
 
 beforeEach(() => {
   fakeDb.reset();
@@ -63,43 +63,53 @@ describe('PATCH members/[userId]/fee-obligation — 권한', () => {
   });
 });
 
-describe('PATCH members/[userId]/fee-obligation — 직책', () => {
-  it('직책과 정렬 순서를 저장한다', async () => {
-    const res = await patch({ position: ' 총무 ', positionOrder: 3 });
+describe('PATCH members/[userId]/fee-obligation — 정렬 순서', () => {
+  it('정렬 순서를 저장한다', async () => {
+    const res = await patch({ positionOrder: 3 });
 
     expect(res.statusCode).toBe(200);
-    expect(saved()).toMatchObject({ position: '총무', positionOrder: 3 });
+    expect(saved().positionOrder).toBe(3);
   });
 
-  it('직책만 보내면 회비 입금 시작일은 건드리지 않는다', async () => {
-    await patch({ position: '총무', positionOrder: 3 });
+  it('직책은 이 API로 바꾸지 않는다', async () => {
+    fakeDb.addMember({ id: 2, userId: 1002, name: '라마바', position: '총무' });
+
+    const res = await patch({ position: '회장', positionOrder: 3 }, 1002);
+
+    expect(res.statusCode).toBe(200);
+    expect(saved(2)).toMatchObject({ position: '총무', positionOrder: 3 });
+  });
+
+  it('정렬 순서만 보내면 회비 입금 시작일은 건드리지 않는다', async () => {
+    await patch({ positionOrder: 3 });
 
     expect(saved().feeObligationStartAt).toEqual(START);
   });
 
-  it('빈 값으로 보내면 직책을 지운다', async () => {
-    await patch({ position: '총무', positionOrder: 3 });
+  it('빈 값으로 보내면 정렬 순서를 지운다', async () => {
+    await patch({ positionOrder: 3 });
 
-    await patch({ position: '  ', positionOrder: '' });
+    await patch({ positionOrder: '' });
 
-    expect(saved()).toMatchObject({ position: null, positionOrder: null });
+    expect(saved().positionOrder).toBeNull();
   });
 
   it.each([1.5, 'abc', -1])(
     '정렬 순서가 1 이상의 정수가 아니면 거부한다: %s',
     async (positionOrder) => {
-      const res = await patch({ position: '총무', positionOrder });
+      const res = await patch({ positionOrder });
 
       expect(res.statusCode).toBe(400);
       expect(res.body.error).toBe('정렬 순서는 1 이상의 정수로 적어주세요');
-      expect(saved().position).toBeNull();
+      expect(saved().positionOrder).toBeNull();
     }
   );
 });
 
 describe('PATCH members/[userId]/fee-obligation — 회비 대상 아님', () => {
   it('회비 대상 아님만 보내면 그 칸만 고친다', async () => {
-    await patch({ position: '총무', positionOrder: 3 });
+    saved().position = '총무';
+    await patch({ positionOrder: 3 });
 
     const res = await patch({ feeExcluded: true });
 
@@ -131,7 +141,7 @@ describe('PATCH members/[userId]/fee-obligation — 회비 대상 아님', () =>
 
 describe('PATCH members/[userId]/fee-obligation — 회비 입금 시작일', () => {
   it('시작일을 저장하고 직책은 건드리지 않는다', async () => {
-    await patch({ position: '총무', positionOrder: 3 });
+    saved().position = '총무';
 
     await patch({ feeObligationStartAt: '2026-03-01T00:00:00.000Z' });
 
@@ -203,7 +213,7 @@ describe('PATCH members/[userId]/fee-obligation — 탈퇴일은 탈퇴 상태�
       {
         method: 'PATCH',
         query: { id: String(CLUB_ID), userId: '9999' },
-        body: { position: '총무' },
+        body: { positionOrder: 3 },
       } as unknown as NextApiRequest,
       res as unknown as NextApiResponse
     );

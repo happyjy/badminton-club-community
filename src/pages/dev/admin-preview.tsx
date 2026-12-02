@@ -639,7 +639,6 @@ function MemberFeePreview() {
   const [feeStart, setFeeStart] = useState('2025-02');
   const [leftAt, setLeftAt] = useState('2026-06-15');
   const [feeEnd, setFeeEnd] = useState('2026-06');
-  const [position, setPosition] = useState('총무');
   const [positionOrder, setPositionOrder] = useState('3');
   // 4월 회비를 낸 뒤 3~5월이 휴회가 된 경우
   const [orphanPayments, setOrphanPayments] = useState([
@@ -680,6 +679,8 @@ function MemberFeePreview() {
             createdAt: '2025-01-02T00:00:00.000Z',
             feeObligationStartAt: '2025-02-01T00:00:00.000Z',
             leftAt: '2026-06-15T00:00:00.000Z',
+            position: '총무',
+            positionOrder: Number(positionOrder) || null,
             feeExcluded,
           }}
           historySlot={
@@ -737,11 +738,9 @@ function MemberFeePreview() {
           onDeleteLeave={(leaveId) =>
             setLeaves((prev) => prev.filter((leave) => leave.id !== leaveId))
           }
-          positionInput={position}
-          onChangePosition={setPosition}
           positionOrderInput={positionOrder}
           onChangePositionOrder={setPositionOrder}
-          onSavePosition={() => {}}
+          onSavePositionOrder={() => {}}
           orphanPayments={orphanPayments}
           onShiftPayments={() => {
             setOrphanPayments([]);
