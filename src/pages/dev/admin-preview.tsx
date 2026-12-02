@@ -997,7 +997,24 @@ const PREVIEW_PERMISSION_MEMBERS: PermissionMember[] = [
     }) as PermissionMember
 );
 
+// 이나래(재무, 회비 정산 있음) 기준. 새것부터, 지금 체크와 맞아야 한다
 const PREVIEW_PERMISSION_LOGS: PermissionLogItem[] = [
+  {
+    id: 3,
+    field: 'PERMISSION',
+    before: '',
+    after: 'MEMBERSHIP_FEE',
+    createdAt: '2026-12-01T03:00:00Z',
+    actorName: '김가온',
+  },
+  {
+    id: 2,
+    field: 'PERMISSION',
+    before: 'MEMBERSHIP_FEE',
+    after: '',
+    createdAt: '2026-11-25T03:00:00Z',
+    actorName: '김가온',
+  },
   {
     id: 1,
     field: 'PERMISSION',
@@ -1006,22 +1023,17 @@ const PREVIEW_PERMISSION_LOGS: PermissionLogItem[] = [
     createdAt: '2026-11-20T03:00:00Z',
     actorName: null,
   },
-  {
-    id: 2,
-    field: 'PERMISSION',
-    before: 'MEMBERSHIP_FEE',
-    after: '',
-    createdAt: '2026-12-01T03:00:00Z',
-    actorName: '김가온',
-  },
 ];
 
 function PermissionsPreview() {
   const [editing, setEditing] = useState<PermissionMember | null>(null);
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState('');
-  const candidates = INITIAL_MEMBERS.filter((user) =>
-    user.clubMember.name.includes(query.trim())
+  // 실제 API처럼 승인 회원만 후보로 보인다
+  const candidates = INITIAL_MEMBERS.filter(
+    (user) =>
+      user.clubMember.status === 'APPROVED' &&
+      user.clubMember.name.includes(query.trim())
   ).map(
     (user) =>
       ({

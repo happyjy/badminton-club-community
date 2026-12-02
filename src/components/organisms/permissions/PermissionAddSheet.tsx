@@ -3,7 +3,6 @@ import { ListGroup } from '@/components/molecules/list/ListGroup';
 import { ListRow } from '@/components/molecules/list/ListRow';
 import { Sheet } from '@/components/organisms/sheet/Sheet';
 
-import { memberStatusLabel } from '@/constants/memberStatus';
 import type { PermissionMember } from '@/types/clubPermission.types';
 
 interface PermissionAddSheetProps {
@@ -42,7 +41,7 @@ export function PermissionAddSheet({
               <ListRow
                 key={candidate.clubMemberId}
                 title={candidate.name ?? '(이름 없음)'}
-                subtitle={memberStatusLabel(candidate.status)}
+                subtitle={candidate.position ?? undefined}
                 onClick={() => onPick(candidate)}
               />
             ))}
