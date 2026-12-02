@@ -28,7 +28,7 @@ import { MEMBER_FEE_HISTORY_KEY } from '@/hooks/membership-fee/useMemberFeeHisto
 
 import { withAuth } from '@/lib/withAuth';
 import type { ManualPaymentItem } from '@/types/membership-fee.types';
-import { checkClubAdminPermission } from '@/utils/permissions';
+import { checkMembershipFeePermission } from '@/utils/permissions';
 
 /** 서버가 알려 준 실패 사유. 없으면 null */
 const serverError = (err: unknown) =>
@@ -558,5 +558,5 @@ function MemberDetailPage() {
 
 export default withAuth(MemberDetailPage, {
   requireAuth: true,
-  checkPermission: checkClubAdminPermission,
+  checkPermission: checkMembershipFeePermission,
 });

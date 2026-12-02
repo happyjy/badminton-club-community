@@ -52,4 +52,26 @@ describe('회비 API 권한', () => {
     });
     expect(offenders).toEqual([]);
   });
+
+  it('회비 화면과 회원별 회비 상세는 회비 정산 권한으로 막는다', () => {
+    const pagesDir = path.join(
+      process.cwd(),
+      'src/pages/clubs/[id]/membership-fee'
+    );
+    const files = [
+      ...tsFilesUnder(pagesDir),
+      path.join(process.cwd(), 'src/pages/clubs/[id]/members/[userId].tsx'),
+    ];
+    expect(files.length).toBeGreaterThanOrEqual(9);
+    const offenders = files.filter((file) => {
+      const code = fs.readFileSync(file, 'utf8');
+      return (
+        !code.includes('checkMembershipFeePermission') ||
+        code.includes('checkClubAdminPermission')
+      );
+    });
+    expect(offenders.map((file) => path.relative(process.cwd(), file))).toEqual(
+      []
+    );
+  });
 });

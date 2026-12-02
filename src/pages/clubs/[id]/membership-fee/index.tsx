@@ -20,7 +20,7 @@ import {
 
 import { deliverFiles } from '@/lib/deliverFiles';
 import { withAuth } from '@/lib/withAuth';
-import { checkClubAdminPermission } from '@/utils/permissions';
+import { checkMembershipFeePermission } from '@/utils/permissions';
 
 function defaultThroughMonthForYear(y: number): number {
   const now = new Date();
@@ -111,5 +111,5 @@ function MembershipFeeDashboard() {
 
 export default withAuth(MembershipFeeDashboard, {
   requireAuth: true,
-  checkPermission: checkClubAdminPermission,
+  checkPermission: checkMembershipFeePermission,
 });

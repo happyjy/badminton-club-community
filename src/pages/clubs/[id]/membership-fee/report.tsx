@@ -18,7 +18,7 @@ import {
 } from '@/hooks/membership-fee/usePaymentDashboard';
 
 import { withAuth } from '@/lib/withAuth';
-import { checkClubAdminPermission } from '@/utils/permissions';
+import { checkMembershipFeePermission } from '@/utils/permissions';
 
 const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => ({
   value: String(i + 1),
@@ -249,5 +249,5 @@ function ReportPage() {
 
 export default withAuth(ReportPage, {
   requireAuth: true,
-  checkPermission: checkClubAdminPermission,
+  checkPermission: checkMembershipFeePermission,
 });

@@ -43,6 +43,7 @@ const adminItems = getNavItems({
   isMember: true,
   isAdmin: true,
   tournamentMenuEnabled: true,
+  permissions: ['MEMBERSHIP_FEE', 'PERMISSION_ADMIN'],
 });
 const guestItems = getNavItems({
   clubId: '1',
@@ -209,6 +210,7 @@ describe('MoreSheet', () => {
       '/clubs/1/members',
       '/clubs/1/guest/check',
       '/clubs/1/membership-fee',
+      '/clubs/1/permissions',
       '/clubs/1/custom',
       '/profile',
       '/clubs',
@@ -336,6 +338,7 @@ describe('Sidebar', () => {
       '/clubs/1/members',
       '/clubs/1/guest/check',
       '/clubs/1/membership-fee',
+      '/clubs/1/permissions',
       '/clubs/1/custom',
       '/profile',
       '/clubs',

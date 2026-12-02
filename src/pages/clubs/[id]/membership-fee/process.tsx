@@ -42,7 +42,7 @@ import {
   PaymentRecordFilterValues,
 } from '@/lib/membership-fee/processView';
 import { withAuth } from '@/lib/withAuth';
-import { checkClubAdminPermission } from '@/utils/permissions';
+import { checkMembershipFeePermission } from '@/utils/permissions';
 
 const STATUS_LABELS: Record<string, string> = FEE_RECORD_STATUS_LABEL;
 
@@ -523,5 +523,5 @@ function ProcessPage() {
 
 export default withAuth(ProcessPage, {
   requireAuth: true,
-  checkPermission: checkClubAdminPermission,
+  checkPermission: checkMembershipFeePermission,
 });

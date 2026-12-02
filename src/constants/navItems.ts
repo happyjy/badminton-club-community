@@ -2,6 +2,7 @@ import {
   CalendarCheck,
   ClipboardCheck,
   Home,
+  KeyRound,
   type LucideIcon,
   MessageSquare,
   Settings,
@@ -11,6 +12,7 @@ import {
   Wallet,
 } from 'lucide-react';
 
+import type { ClubPermission } from '@/constants/clubPermissions';
 import { getGuestPageStrategy } from '@/strategies/GuestPageStrategy';
 
 /**
@@ -42,6 +44,8 @@ export interface NavContext {
   tournamentMenuEnabled: boolean;
   /** 회비를 앱으로 관리하는 클럽인가 (활성 회비 유형이 있음). 없으면 false */
   feeMenuEnabled?: boolean;
+  /** 승인 상태에서 이 회원에게 켜진 영역. 없으면 영역이 없는 것으로 본다 */
+  permissions?: readonly ClubPermission[];
 }
 
 /** 쿼리·해시·끝 슬래시를 뗀 경로 */
@@ -61,6 +65,7 @@ export function getNavItems({
   isAdmin,
   tournamentMenuEnabled,
   feeMenuEnabled = false,
+  permissions = [],
 }: NavContext): NavItem[] {
   const base = `/clubs/${clubId}`;
   const items: NavItem[] = [];
@@ -159,26 +164,44 @@ export function getNavItems({
         section: 'admin',
         tab: false,
         isActive: (path) => isUnder(path, `${base}/guest/check`),
-      },
-      {
-        key: 'membershipFee',
-        label: '회비 관리',
-        href: `${base}/membership-fee`,
-        icon: Wallet,
-        section: 'admin',
-        tab: false,
-        isActive: (path) => isUnder(path, `${base}/membership-fee`),
-      },
-      {
-        key: 'custom',
-        label: '클럽 설정',
-        href: `${base}/custom`,
-        icon: Settings,
-        section: 'admin',
-        tab: false,
-        isActive: (path) => isUnder(path, `${base}/custom`),
       }
     );
+  }
+
+  if (permissions.includes('MEMBERSHIP_FEE')) {
+    items.push({
+      key: 'membershipFee',
+      label: '회비 관리',
+      href: `${base}/membership-fee`,
+      icon: Wallet,
+      section: 'admin',
+      tab: false,
+      isActive: (path) => isUnder(path, `${base}/membership-fee`),
+    });
+  }
+
+  if (permissions.includes('PERMISSION_ADMIN')) {
+    items.push({
+      key: 'permissions',
+      label: '권한 관리',
+      href: `${base}/permissions`,
+      icon: KeyRound,
+      section: 'admin',
+      tab: false,
+      isActive: (path) => isUnder(path, `${base}/permissions`),
+    });
+  }
+
+  if (isAdmin) {
+    items.push({
+      key: 'custom',
+      label: '클럽 설정',
+      href: `${base}/custom`,
+      icon: Settings,
+      section: 'admin',
+      tab: false,
+      isActive: (path) => isUnder(path, `${base}/custom`),
+    });
   }
 
   return items;

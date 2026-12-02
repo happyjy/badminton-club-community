@@ -14,7 +14,7 @@ import {
 } from '@/hooks/membership-fee/useUploadBatches';
 
 import { withAuth } from '@/lib/withAuth';
-import { checkClubAdminPermission } from '@/utils/permissions';
+import { checkMembershipFeePermission } from '@/utils/permissions';
 
 function formatDate(iso: string): string {
   const d = new Date(iso);
@@ -161,5 +161,5 @@ function UploadBatchesPage() {
 
 export default withAuth(UploadBatchesPage, {
   requireAuth: true,
-  checkPermission: checkClubAdminPermission,
+  checkPermission: checkMembershipFeePermission,
 });

@@ -27,7 +27,7 @@ import {
 
 import { withAuth } from '@/lib/withAuth';
 import { FeeExemption } from '@/types/membership-fee.types';
-import { checkClubAdminPermission } from '@/utils/permissions';
+import { checkMembershipFeePermission } from '@/utils/permissions';
 
 interface Member {
   id: number;
@@ -77,13 +77,15 @@ function ExemptionsSettingsPage() {
       if (!clubId) return;
 
       try {
-        const response = await fetch(`/api/clubs/members?clubId=${clubId}`);
+        const response = await fetch(
+          `/api/clubs/${clubId}/membership-fee/matchable-members`
+        );
         const result = await response.json();
         if (response.ok) {
-          const memberList = result.data.users.map(
-            (user: { clubMember: { id: number; name: string | null } }) => ({
-              id: user.clubMember.id,
-              name: user.clubMember.name,
+          const memberList = result.data.members.map(
+            (member: { id: number; name: string | null }) => ({
+              id: member.id,
+              name: member.name,
             })
           );
           setMembers(memberList);
@@ -253,5 +255,5 @@ function ExemptionsSettingsPage() {
 
 export default withAuth(ExemptionsSettingsPage, {
   requireAuth: true,
-  checkPermission: checkClubAdminPermission,
+  checkPermission: checkMembershipFeePermission,
 });

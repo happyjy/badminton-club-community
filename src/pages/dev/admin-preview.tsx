@@ -986,6 +986,7 @@ export default function AdminPreviewPage() {
         isMember: true,
         isAdmin: true,
         tournamentMenuEnabled: true,
+        permissions: ['MEMBERSHIP_FEE', 'PERMISSION_ADMIN'],
       })}
       currentPath={
         screen === 'guest-check'
