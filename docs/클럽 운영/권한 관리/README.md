@@ -1,7 +1,7 @@
 # 권한 관리
 
-> 화면: `/clubs/[id]/permissions`
-> 소스: `src/pages/clubs/[id]/permissions.tsx`, `src/components/organisms/permissions/PermissionsView.tsx`, `src/pages/api/clubs/[id]/permissions/`, `src/lib/clubAuth.ts`, `src/constants/clubPermissions.ts`
+- 화면: `/clubs/[id]/permissions`
+- 소스: `src/pages/clubs/[id]/permissions.tsx`, `src/components/organisms/permissions/PermissionsView.tsx`, `src/pages/api/clubs/[id]/permissions/`, `src/lib/clubAuth.ts`, `src/constants/clubPermissions.ts`
 
 이 폴더는 클럽 영역 권한(회비 정산·레슨·권한 관리)과 권한 관리 화면 한 단위의 문서를 모은다.
 
