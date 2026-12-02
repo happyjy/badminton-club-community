@@ -5,7 +5,7 @@ import { Checkbox } from '@/components/atoms/inputs/Checkbox';
 import { Select } from '@/components/atoms/inputs/Select';
 import { FormField } from '@/components/molecules/form/FormField';
 import { formatPermissionLog } from '@/components/organisms/permissions/permissionLogDisplay';
-import { useConfirm } from '@/components/organisms/sheet/ConfirmProvider';
+import { useChoice } from '@/components/organisms/sheet/ConfirmProvider';
 import { Sheet } from '@/components/organisms/sheet/Sheet';
 
 import {
@@ -41,7 +41,7 @@ export function PermissionEditSheet({
   onClose,
   onSave,
 }: PermissionEditSheetProps) {
-  const confirm = useConfirm();
+  const choose = useChoice();
   const [position, setPosition] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
   const [permissions, setPermissions] = useState<ClubPermission[]>([]);
@@ -85,12 +85,14 @@ export function PermissionEditSheet({
     if (!member) return;
     let nextPermissions = permissions;
     if (member.role === Role.ADMIN && !isAdmin && permissions.length > 0) {
-      const removeAll = await confirm({
+      const choice = await choose({
         title: '영역 권한도 함께 뺄까요?',
         confirmLabel: '함께 빼기',
         cancelLabel: '관리자만 해제',
       });
-      if (removeAll) nextPermissions = [];
+      // 닫기만 한 것(null)은 어느 쪽도 고르지 않았으니 저장하지 않는다.
+      if (choice === null) return;
+      if (choice === 'confirm') nextPermissions = [];
     }
     onSave({
       position: position || null,

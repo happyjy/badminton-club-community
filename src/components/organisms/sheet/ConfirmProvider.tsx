@@ -28,7 +28,11 @@ export interface ConfirmOptions {
 
 type Confirm = (options: ConfirmOptions) => Promise<boolean>;
 
-const ConfirmContext = createContext<Confirm | null>(null);
+/** 확인·취소 버튼이 아니라 ESC·바깥 누르기·화면 이동·새 확인창으로 닫히면 null */
+export type Choice = 'confirm' | 'cancel' | null;
+type ChoiceFn = (options: ConfirmOptions) => Promise<Choice>;
+
+const ConfirmContext = createContext<ChoiceFn | null>(null);
 
 /**
  * window.confirm / alert를 대신하는 확인창을 앱 전체에 하나 둔다.
@@ -38,9 +42,9 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   // 닫히는 애니메이션 동안에도 글자가 남아 있도록 options는 따로 둔다.
   const [options, setOptions] = useState<ConfirmOptions>({ title: '' });
-  const resolveRef = useRef<((result: boolean) => void) | null>(null);
+  const resolveRef = useRef<((result: Choice) => void) | null>(null);
 
-  const settle = useCallback((result: boolean) => {
+  const settle = useCallback((result: Choice) => {
     resolveRef.current?.(result);
     resolveRef.current = null;
     setOpen(false);
@@ -50,17 +54,17 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   // 동작(삭제 등)이 실행될 수 있다.
   useEffect(() => {
     const onRouteChange = () => {
-      if (resolveRef.current) settle(false);
+      if (resolveRef.current) settle(null);
     };
     singletonRouter.events.on('routeChangeStart', onRouteChange);
     return () => singletonRouter.events.off('routeChangeStart', onRouteChange);
   }, [settle]);
 
-  const confirm = useCallback<Confirm>((next) => {
-    // 이미 떠 있으면 먼저 것은 취소로 끝낸다. 끝나지 않는 Promise를 남기지 않는다.
-    resolveRef.current?.(false);
+  const confirm = useCallback<ChoiceFn>((next) => {
+    // 이미 떠 있으면 먼저 것은 닫힘(null)으로 끝낸다. 끝나지 않는 Promise를 남기지 않는다.
+    resolveRef.current?.(null);
 
-    return new Promise<boolean>((resolve) => {
+    return new Promise<Choice>((resolve) => {
       resolveRef.current = resolve;
       setOptions(next);
       setOpen(true);
@@ -72,7 +76,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       {children}
       <Sheet
         open={open}
-        onClose={() => settle(false)}
+        onClose={() => settle(null)}
         title={options.title}
         hideCloseButton
         footer={
@@ -82,7 +86,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
                 type="button"
                 variant="secondary"
                 className="flex-1"
-                onClick={() => settle(false)}
+                onClick={() => settle('cancel')}
               >
                 {options.cancelLabel ?? '취소'}
               </Button>
@@ -91,7 +95,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
               type="button"
               variant={options.destructive ? 'destructive' : 'primary'}
               className="flex-1"
-              onClick={() => settle(true)}
+              onClick={() => settle('confirm')}
             >
               {options.confirmLabel ?? '확인'}
             </Button>
@@ -108,12 +112,29 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export function useConfirm(): Confirm {
-  const confirm = useContext(ConfirmContext);
-  if (!confirm) {
+function useChoiceContext(): ChoiceFn {
+  const choose = useContext(ConfirmContext);
+  if (!choose) {
     throw new Error(
       'useConfirm은 ConfirmProvider 안에서만 쓸 수 있습니다. _app.tsx를 확인하세요.'
     );
   }
-  return confirm;
+  return choose;
+}
+
+/** true는 확인 버튼만. 취소와 모든 닫힘은 false */
+export function useConfirm(): Confirm {
+  const choose = useChoiceContext();
+  return useCallback<Confirm>(
+    async (options) => (await choose(options)) === 'confirm',
+    [choose]
+  );
+}
+
+/**
+ * 취소 버튼과 그냥 닫힘을 가려야 할 때 쓴다.
+ * 'confirm' · 'cancel'은 버튼, null은 ESC·바깥 누르기·화면 이동·새 확인창.
+ */
+export function useChoice(): ChoiceFn {
+  return useChoiceContext();
 }

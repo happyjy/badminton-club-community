@@ -129,6 +129,24 @@ describe('PermissionEditSheet — 직책·관리자·영역 편집', () => {
     });
   });
 
+  it('확인창을 ESC로 닫기만 하면 저장하지 않는다', async () => {
+    const onSave = renderSheet(
+      member({ role: 'ADMIN', permissions: ['MEMBERSHIP_FEE'] })
+    );
+
+    await click(dialog().getByRole('checkbox', { name: '관리자' }));
+    await click(dialog().getByRole('button', { name: '저장' }));
+    await screen.findByRole('button', { name: '함께 빼기' });
+    await act(async () => {
+      fireEvent.keyDown(
+        screen.getByRole('dialog', { name: '영역 권한도 함께 뺄까요?' }),
+        { key: 'Escape' }
+      );
+    });
+
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it('관리자를 끄고 영역도 없으면 묻지 않고 저장한다', async () => {
     const onSave = renderSheet(member({ role: 'ADMIN' }));
 
