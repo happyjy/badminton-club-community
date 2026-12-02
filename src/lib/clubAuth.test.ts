@@ -20,6 +20,7 @@ type MemberRow = {
   role: string;
   status: string;
   name: string | null;
+  permissions: string[];
 } | null;
 
 const findUnique = prisma.clubMember.findUnique as unknown as jest.Mock<
@@ -31,6 +32,7 @@ const APPROVED_MEMBER = {
   role: 'MEMBER',
   status: 'APPROVED',
   name: '홍길동',
+  permissions: [],
 };
 
 describe('requireClubMember', () => {
