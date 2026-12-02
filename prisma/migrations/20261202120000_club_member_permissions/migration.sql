@@ -1,3 +1,5 @@
+BEGIN;
+
 -- AlterTable
 ALTER TABLE "ClubMember" ADD COLUMN     "permissions" TEXT[] DEFAULT ARRAY[]::TEXT[];
 
@@ -49,3 +51,5 @@ WHERE m."role" = 'ADMIN' AND m."status" = 'APPROVED'
 INSERT INTO "ClubPermissionLog" ("clubId", "targetMemberId", "actorMemberId", "field", "before", "after")
 SELECT "clubId", "id", NULL, 'PERMISSION', '', array_to_string("permissions", ',')
 FROM "ClubMember" WHERE cardinality("permissions") > 0;
+
+COMMIT;

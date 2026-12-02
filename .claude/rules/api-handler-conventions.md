@@ -126,7 +126,7 @@ export default withAuth(async function handler(
 - **권한 검증은 기능에 영역이 있느냐로 갈린다.**
   - 영역이 있는 기능(지금은 회비 정산 `MEMBERSHIP_FEE`, 권한 관리 `PERMISSION_ADMIN`)은 `authorizeClubPermission(res, req.user.id, clubId, '<영역>')`을 쓴다. `if (!actor) return;`로 끝낸다.
   - 영역은 회원 상태가 `APPROVED`일 때만 동작한다. 관리자(`role`) 여부는 보지 않는다. 영역이 있으면 일반 회원도 통과하고, 영역이 없으면 관리자도 403이다.
-  - 영역이 없는 관리 기능(회원·게스트·클럽 설정·대회·게시판 관리 등)은 지금처럼 `Role.ADMIN` + `APPROVED`를 확인한다. `requireClubAdmin`을 쓰거나 `prisma.clubMember.findFirst({ where: { userId, clubId, role: Role.ADMIN, status: 'APPROVED' } })`로 본다. 이때는 `import { Role } from '@/types/enums'`가 필요하다.
+  - 영역이 없는 관리 기능(회원·게스트·클럽 설정·대회·게시판 관리 등)은 지금처럼 `Role.ADMIN` + `APPROVED`를 확인한다. `requireClubAdmin`을 쓰거나 `prisma.clubMember.findFirst({ where: { userId, clubId, role: Role.ADMIN, status: 'APPROVED' } })`로 본다. 이때는 `import { Role } from '@/types/enums'`가 필요하다. `requireClubAdmin`은 `ClubAuthError`를 던지므로, 잡아서 `{ error, status }`로 바꾸거나, `try` 밖에서 `findFirst` + `Role.ADMIN` + `APPROVED` 형태로 쓴다.
   - 새 영역은 `src/constants/clubPermissions.ts`의 `CLUB_PERMISSIONS`에 값을 더하고, 이 호출에 그 값을 넘긴다.
 - **입력 검증은 zod `safeParse`** — `parseResult.success` 체크 후 `parseResult.error.errors[0].message`를 그대로 클라이언트에 노출 (한국어로 작성된 zod 메시지가 사용자에게 보여짐).
 - **try/catch는 비즈니스 로직만 감싼다** — 메소드 가드/path param/권한 검증은 try 밖. catch는 `console.error` + 500 응답.
