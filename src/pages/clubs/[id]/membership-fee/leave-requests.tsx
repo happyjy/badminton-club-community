@@ -19,7 +19,7 @@ import {
   approvalToastMessage,
 } from '@/lib/membership-fee/leaveApprovalMessage';
 import { withAuth } from '@/lib/withAuth';
-import { checkClubAdminPermission } from '@/utils/permissions';
+import { checkMembershipFeePermission } from '@/utils/permissions';
 
 const errorMessage = (err: unknown) =>
   err instanceof Error && err.message ? err.message : '처리하지 못했어요';
@@ -85,5 +85,5 @@ function LeaveRequestsPage() {
 
 export default withAuth(LeaveRequestsPage, {
   requireAuth: true,
-  checkPermission: checkClubAdminPermission,
+  checkPermission: checkMembershipFeePermission,
 });

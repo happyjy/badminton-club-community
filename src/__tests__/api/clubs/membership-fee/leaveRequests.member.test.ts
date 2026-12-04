@@ -89,7 +89,7 @@ afterEach(() => {
 });
 
 describe('휴회 신청 POST', () => {
-  it('신청하면 대기 1건이 저장되고 임원 알림을 보낸다', async () => {
+  it('신청하면 대기 1건이 저장되고 회비 정산 권한자 알림을 보낸다', async () => {
     fakeDb.addPayment({ clubMemberId: 1, year: 2026, month: 12 });
     fakeDb.addPayment({ clubMemberId: 1, year: 2026, month: 11 });
     fakeDb.addPayment({ clubMemberId: 2, year: 2026, month: 12 });
@@ -571,5 +571,34 @@ describe('회원 상태 검사 — 목록·미리보기·취소도 탈퇴·대�
       mockUserId = userId;
       expect((await run()).statusCode).toBe(403);
     }
+  });
+});
+
+describe('회원 쪽 API는 회비 정산 권한과 관계없다', () => {
+  it('권한이 없는 일반 회원도 미리보기·신청·내 목록·취소를 쓴다', async () => {
+    expect(fakeDb.state.members.find((m) => m.id === 1)).toMatchObject({
+      role: 'MEMBER',
+      status: 'APPROVED',
+      permissions: [],
+    });
+    const preview = await call(previewHandler, {
+      query: { start: '2026-12', end: '2026-12' },
+    });
+    expect(preview.statusCode).toBe(200);
+    const created = await post({
+      start: '2026-12',
+      end: '2026-12',
+      reason: '출장',
+    });
+    expect(created.statusCode).toBe(200);
+    const my = await call(myHandler, {});
+    expect(my.statusCode).toBe(200);
+    expect(my.body.data.requests).toHaveLength(1);
+    const canceled = await call(cancelHandler, {
+      method: 'POST',
+      query: { requestId: String(created.body.data.request.id) },
+    });
+    expect(canceled.statusCode).toBe(200);
+    expect(fakeDb.state.leaveRequests[0].status).toBe('CANCELED');
   });
 });

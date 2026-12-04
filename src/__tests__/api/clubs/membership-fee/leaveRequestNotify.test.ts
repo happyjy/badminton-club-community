@@ -27,8 +27,19 @@ function notify() {
   });
 }
 
-function addOfficer(id: number, email: string | null, role = 'ADMIN') {
-  fakeDb.addMember({ id, name: `임원${id}`, role, user: { email } });
+/** 회비 정산 권한이 있는 승인 회원. 관리자인지는 보지 않는다 */
+function addFeeManager(
+  id: number,
+  email: string | null,
+  extra: Record<string, unknown> = {}
+) {
+  fakeDb.addMember({
+    id,
+    name: `권한자${id}`,
+    permissions: ['MEMBERSHIP_FEE'],
+    user: { email },
+    ...extra,
+  });
 }
 
 describe('notifyLeaveRequested', () => {
@@ -36,16 +47,16 @@ describe('notifyLeaveRequested', () => {
     fakeDb.reset();
     mockSend.mockReset();
     mockSend.mockResolvedValue(undefined);
-    // 기본 관리자(900)는 메일이 없는 임원이다
+    // 기본 관리자(900)는 회비 정산 권한이 있지만 메일이 없다
     fakeDb.addMember({ id: REQUESTER_ID, name: '가나다' });
   });
 
-  it('임원 메일을 정리해 한 번 보낸다', async () => {
-    addOfficer(601, 'a@example.com');
-    addOfficer(602, ' b@example.com ');
-    addOfficer(603, 'a@example.com');
-    addOfficer(604, '   ');
-    addOfficer(605, 'member@example.com', 'MEMBER');
+  it('회비 정산 권한자 메일을 정리해 한 번 보낸다', async () => {
+    addFeeManager(601, 'a@example.com');
+    addFeeManager(602, ' b@example.com ', { role: 'ADMIN' });
+    addFeeManager(603, 'a@example.com');
+    addFeeManager(604, '   ');
+    addFeeManager(606, null);
 
     await notify();
 
@@ -64,12 +75,37 @@ describe('notifyLeaveRequested', () => {
     );
   });
 
-  it('신청자가 임원이면 그 사람 메일은 뺀다', async () => {
+  it('권한이 없는 관리자, 다른 영역만 있는 회원, 승인 상태가 아닌 권한자, 다른 클럽 권한자에게는 보내지 않는다', async () => {
+    fakeDb.addMember({
+      id: 610,
+      name: '관리자',
+      role: 'ADMIN',
+      user: { email: 'admin@example.com' },
+    });
+    fakeDb.addMember({
+      id: 611,
+      name: '레슨 반장',
+      permissions: ['LESSON', 'PERMISSION_ADMIN'],
+      user: { email: 'lesson@example.com' },
+    });
+    addFeeManager(612, 'leave@example.com', { status: 'ON_LEAVE' });
+    addFeeManager(613, 'left@example.com', { status: 'LEFT' });
+    addFeeManager(614, 'pending@example.com', { status: 'PENDING' });
+    addFeeManager(615, 'other@example.com', { clubId: 2 });
+    addFeeManager(616, 'fee@example.com');
+
+    await notify();
+
+    const sent = mockSend.mock.calls[0][0] as { recipients: string[] };
+    expect(sent.recipients).toEqual(['fee@example.com']);
+  });
+
+  it('신청자가 회비 정산 권한자면 그 사람 메일은 뺀다', async () => {
     fakeDb.state.members = fakeDb.state.members.filter(
       (m) => m.id !== REQUESTER_ID
     );
-    addOfficer(REQUESTER_ID, 'me@example.com');
-    addOfficer(601, 'a@example.com');
+    addFeeManager(REQUESTER_ID, 'me@example.com');
+    addFeeManager(601, 'a@example.com');
 
     await notify();
 
@@ -78,13 +114,20 @@ describe('notifyLeaveRequested', () => {
   });
 
   it('받는 사람이 없으면 보내지 않는다', async () => {
+    fakeDb.addMember({
+      id: 610,
+      name: '관리자',
+      role: 'ADMIN',
+      user: { email: 'admin@example.com' },
+    });
+
     await notify();
 
     expect(mockSend).not.toHaveBeenCalled();
   });
 
   it('보내기가 실패해도 던지지 않는다', async () => {
-    addOfficer(601, 'a@example.com');
+    addFeeManager(601, 'a@example.com');
     mockSend.mockRejectedValue(new Error('smtp 실패'));
     const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
 

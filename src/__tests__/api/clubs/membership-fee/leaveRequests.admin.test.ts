@@ -858,33 +858,42 @@ describe('승인·거절 — 신청 찾기와 권한', () => {
   });
 
   it.each(actions)(
-    '%s: 일반 회원·휴가중 임원·탈퇴 임원·다른 클럽 임원은 403',
+    '%s: 일반 회원, 회비 정산 권한이 있어도 승인 상태가 아닌 사람·다른 클럽 사람은 403',
     async (_name, run) => {
       fakeDb.addMember({
         id: 2,
         name: '휴가임원',
         role: 'ADMIN',
         status: 'ON_LEAVE',
+        permissions: ['MEMBERSHIP_FEE'],
       });
       fakeDb.addMember({
         id: 3,
         name: '탈퇴임원',
         role: 'ADMIN',
         status: 'LEFT',
+        permissions: ['MEMBERSHIP_FEE'],
       });
       fakeDb.addMember({
         id: 4,
         name: '다른클럽임원',
         role: 'ADMIN',
         clubId: 2,
+        permissions: ['MEMBERSHIP_FEE'],
+      });
+      fakeDb.addMember({
+        id: 6,
+        name: '가입대기',
+        status: 'PENDING',
+        permissions: ['MEMBERSHIP_FEE'],
       });
       const id = addRequest();
       const before = snapshot();
-      for (const userId of [1001, 1002, 1003, 1004, 5555]) {
+      for (const userId of [1001, 1002, 1003, 1004, 1006, 5555]) {
         mockUserId = userId;
         const res = await run(id);
         expect(res.statusCode).toBe(403);
-        expect(res.body.status).toBe(403);
+        expect(res.body).toEqual({ error: '권한이 없습니다', status: 403 });
       }
       expect(snapshot()).toEqual(before);
     }
@@ -1132,19 +1141,34 @@ describe('임원 휴회 신청 목록 GET', () => {
     }
   });
 
-  it('일반 회원·휴가중 임원·다른 클럽 임원은 403', async () => {
+  it('일반 회원, 회비 정산 권한이 있어도 승인 상태가 아닌 사람·다른 클럽 사람은 403', async () => {
     fakeDb.addMember({
       id: 2,
       name: '휴가임원',
       role: 'ADMIN',
       status: 'ON_LEAVE',
+      permissions: ['MEMBERSHIP_FEE'],
     });
-    fakeDb.addMember({ id: 4, name: '다른임원', role: 'ADMIN', clubId: 2 });
-    for (const userId of [1001, 1002, 1004, 5555]) {
+    fakeDb.addMember({
+      id: 3,
+      name: '탈퇴임원',
+      role: 'ADMIN',
+      status: 'LEFT',
+      permissions: ['MEMBERSHIP_FEE'],
+    });
+    fakeDb.addMember({
+      id: 4,
+      name: '다른임원',
+      role: 'ADMIN',
+      clubId: 2,
+      permissions: ['MEMBERSHIP_FEE'],
+    });
+    addRequest();
+    for (const userId of [1001, 1002, 1003, 1004, 5555]) {
       mockUserId = userId;
       const res = await list('pending');
       expect(res.statusCode).toBe(403);
-      expect(res.body.data).toBeUndefined();
+      expect(res.body).toEqual({ error: '권한이 없습니다', status: 403 });
     }
   });
 
@@ -1156,5 +1180,82 @@ describe('임원 휴회 신청 목록 GET', () => {
     });
     expect(bad.statusCode).toBe(400);
     expect(bad.body.error).toBe('클럽 ID가 필요합니다');
+  });
+});
+
+describe('목록·승인·거절은 회비 정산 권한(MEMBERSHIP_FEE)으로 연다', () => {
+  /** 관리자가 아닌 승인 회원 마바사(userId 1005)에게 회비 정산 권한을 준다 */
+  const FEE_MANAGER_ID = 5;
+  const addFeeManager = () => {
+    fakeDb.addMember({
+      id: FEE_MANAGER_ID,
+      name: '마바사',
+      permissions: ['MEMBERSHIP_FEE'],
+    });
+    mockUserId = 1005;
+  };
+
+  it('관리자가 아닌 권한자도 대기 목록을 본다', async () => {
+    const id = addRequest();
+    addFeeManager();
+    const res = await list('pending');
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.requests.map((r: { id: number }) => r.id)).toEqual([
+      id,
+    ]);
+  });
+
+  it('관리자가 아닌 권한자가 승인하면 그 사람이 처리자로 남는다', async () => {
+    const payment = fakeDb.addPayment({ clubMemberId: 1, ...ym(2026, 12) });
+    const id = addRequest();
+    addFeeManager();
+    const res = await approve(id);
+    expect(res.statusCode).toBe(200);
+    expect(request(id)).toMatchObject({
+      status: 'APPROVED',
+      decidedById: FEE_MANAGER_ID,
+      memberLeaveId: fakeDb.state.leaves[0].id,
+    });
+    expect(monthOf(payment)).toEqual(ym(2027, 2));
+    const decided = await list('decided');
+    expect(decided.body.data.requests[0].decidedByName).toBe('마바사');
+  });
+
+  it('관리자가 아닌 권한자가 거절하면 그 사람이 처리자로 남는다', async () => {
+    const id = addRequest();
+    addFeeManager();
+    const res = await reject(id, { reason: '증빙이 필요해요' });
+    expect(res.statusCode).toBe(200);
+    expect(request(id)).toMatchObject({
+      status: 'REJECTED',
+      rejectReason: '증빙이 필요해요',
+      decidedById: FEE_MANAGER_ID,
+    });
+  });
+
+  it('권한이 없는 승인 관리자는 목록·승인·거절 모두 403이고 아무것도 바뀌지 않는다', async () => {
+    fakeDb.addPayment({ clubMemberId: 1, ...ym(2026, 12) });
+    const id = addRequest();
+    fakeDb.state.members[0].permissions = [];
+    const before = snapshot();
+    for (const res of [
+      await list('pending'),
+      await list('decided'),
+      await approve(id),
+      await reject(id, { reason: '사유' }),
+    ]) {
+      expect(res.statusCode).toBe(403);
+      expect(res.body).toEqual({ error: '권한이 없습니다', status: 403 });
+    }
+    expect(snapshot()).toEqual(before);
+  });
+
+  it('다른 영역(레슨)만 있는 관리자도 403', async () => {
+    const id = addRequest();
+    fakeDb.state.members[0].permissions = ['LESSON', 'PERMISSION_ADMIN'];
+    expect((await list('pending')).statusCode).toBe(403);
+    expect((await approve(id)).statusCode).toBe(403);
+    expect((await reject(id, { reason: '사유' })).statusCode).toBe(403);
+    expect(request(id).status).toBe('PENDING');
   });
 });

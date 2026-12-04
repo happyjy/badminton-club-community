@@ -22,11 +22,10 @@ jest.mock('axios');
 jest.mock('next/router', () => ({
   useRouter: () => ({ query: { id: '1' }, push: jest.fn() }),
 }));
+// 화면 막기 조건을 확인할 수 있게 withAuth에 넘긴 옵션을 부품에 붙여 둔다
 jest.mock('@/lib/withAuth', () => ({
-  withAuth: (Component: unknown) => Component,
-}));
-jest.mock('@/utils/permissions', () => ({
-  checkClubAdminPermission: jest.fn(),
+  withAuth: (Component: Record<string, unknown>, options: unknown) =>
+    Object.assign(Component, { authOptions: options }),
 }));
 jest.mock('@/components/organisms/sheet/ConfirmProvider', () => ({
   useConfirm: () => mockConfirm,
@@ -258,5 +257,44 @@ describe('임원 휴회 신청 화면', () => {
     });
     expect(toast.success).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+});
+
+describe('임원 휴회 신청 화면 — 누가 여는가', () => {
+  const canOpen = (clubMember: Record<string, unknown>) => {
+    const { authOptions } = LeaveRequestsPage as unknown as {
+      authOptions: {
+        requireAuth?: boolean;
+        checkPermission: (member: unknown) => boolean;
+      };
+    };
+    expect(authOptions.requireAuth).toBe(true);
+    return authOptions.checkPermission(clubMember);
+  };
+
+  it('관리자가 아니어도 회비 정산 권한이 있는 승인 회원은 연다', () => {
+    expect(
+      canOpen({
+        role: 'MEMBER',
+        status: 'APPROVED',
+        permissions: ['MEMBERSHIP_FEE'],
+      })
+    ).toBe(true);
+  });
+
+  it('회비 정산 권한이 없는 관리자는 막는다', () => {
+    expect(
+      canOpen({ role: 'ADMIN', status: 'APPROVED', permissions: ['LESSON'] })
+    ).toBe(false);
+  });
+
+  it('권한이 있어도 승인 상태가 아니면 막는다', () => {
+    expect(
+      canOpen({
+        role: 'ADMIN',
+        status: 'ON_LEAVE',
+        permissions: ['MEMBERSHIP_FEE'],
+      })
+    ).toBe(false);
   });
 });

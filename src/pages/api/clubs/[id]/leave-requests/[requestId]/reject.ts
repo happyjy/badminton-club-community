@@ -1,6 +1,6 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 
-import { ClubAuthError, requireClubAdmin } from '@/lib/clubAuth';
+import { authorizeClubPermission } from '@/lib/clubAuth';
 import {
   findClubLeaveRequest,
   LeaveRequestError,
@@ -12,7 +12,7 @@ import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/lib/session';
 import { leaveRequestRejectSchema } from '@/schemas/leave-request.schema';
 
-/** POST: 대기 중인 휴회 신청을 사유와 함께 거절한다 (임원) */
+/** POST: 대기 중인 휴회 신청을 사유와 함께 거절한다 (회비 정산 권한자) */
 export default withAuth(async function handler(
   req: NextApiRequest & { user: { id: number } },
   res: NextApiResponse
@@ -35,9 +35,16 @@ export default withAuth(async function handler(
       .json({ error: REQUEST_NOT_FOUND_MESSAGE, status: 404 });
   }
 
-  try {
-    const admin = await requireClubAdmin(req.user.id, clubId);
+  // 회비 정산 영역 확인. 처리한 사람(decidedById)으로 이 회원을 남긴다
+  const actor = await authorizeClubPermission(
+    res,
+    req.user.id,
+    clubId,
+    'MEMBERSHIP_FEE'
+  );
+  if (!actor) return;
 
+  try {
     const parseResult = leaveRequestRejectSchema.safeParse(req.body ?? {});
     if (!parseResult.success) {
       return res.status(400).json({
@@ -54,7 +61,7 @@ export default withAuth(async function handler(
       data: {
         status: 'REJECTED',
         rejectReason: parseResult.data.reason,
-        decidedById: admin.id,
+        decidedById: actor.id,
         decidedAt: new Date(),
       },
     });
@@ -69,7 +76,7 @@ export default withAuth(async function handler(
       message: '휴회 신청을 거절했습니다',
     });
   } catch (error) {
-    if (error instanceof ClubAuthError || error instanceof LeaveRequestError) {
+    if (error instanceof LeaveRequestError) {
       return res.status(error.status).json({
         error: error.message,
         status: error.status,

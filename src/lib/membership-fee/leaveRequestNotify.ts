@@ -8,7 +8,7 @@ import type { YearMonth } from './leaveRequest';
 import type { PrismaClient } from '@prisma/client';
 
 /**
- * 회원이 휴회를 신청하면 임원 모두에게 메일을 보낸다.
+ * 회원이 휴회를 신청하면 회비 정산 권한자(승인 상태) 모두에게 메일을 보낸다. 관리자인지는 보지 않는다.
  * 신청 자체는 이미 저장된 뒤이므로 어떤 실패도 던지지 않고 로그만 남긴다.
  */
 export async function notifyLeaveRequested({
@@ -33,20 +33,24 @@ export async function notifyLeaveRequested({
   paidCount: number;
 }): Promise<void> {
   try {
-    const [club, officers] = await Promise.all([
+    const [club, feeManagers] = await Promise.all([
       prisma.club.findUnique({
         where: { id: clubId },
         select: { name: true },
       }),
       prisma.clubMember.findMany({
-        where: { clubId, role: 'ADMIN', status: 'APPROVED' },
+        where: {
+          clubId,
+          status: 'APPROVED',
+          permissions: { has: 'MEMBERSHIP_FEE' },
+        },
         select: { id: true, user: { select: { email: true } } },
       }),
     ]);
 
-    const emails = officers
-      .filter((officer) => officer.id !== requesterClubMemberId)
-      .map((officer) => officer.user?.email?.trim())
+    const emails = feeManagers
+      .filter((manager) => manager.id !== requesterClubMemberId)
+      .map((manager) => manager.user?.email?.trim())
       .filter((email): email is string => !!email);
     const recipients = Array.from(new Set(emails));
     if (recipients.length === 0) return;

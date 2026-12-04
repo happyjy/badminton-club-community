@@ -1,8 +1,8 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 
 import {
+  authorizeClubPermission,
   ClubAuthError,
-  requireClubAdmin,
   requireClubMember,
 } from '@/lib/clubAuth';
 import {
@@ -29,7 +29,7 @@ type AuthedRequest = NextApiRequest & { user: { id: number } };
 class LeaveRuleError extends Error {}
 
 /**
- * GET ?status=pending|decided: 휴회 신청 목록 (임원)
+ * GET ?status=pending|decided: 휴회 신청 목록 (회비 정산 권한자)
  * POST: 휴회 신청 (회원)
  */
 export default withAuth(async function handler(
@@ -53,21 +53,28 @@ export default withAuth(async function handler(
     : createRequest(req, res, clubId);
 });
 
-/** 임원 목록의 보기. 대기와 처리됨(승인·거절·취소) */
+/** 권한자 목록의 보기. 대기와 처리됨(승인·거절·취소) */
 const VIEW_STATUSES = new Map<unknown, LeaveRequestStatus[]>([
   ['pending', ['PENDING']],
   ['decided', ['APPROVED', 'REJECTED', 'CANCELED']],
 ]);
 
-/** 임원이 보는 목록. 대기는 신청일 순, 처리됨은 처리일 최근 순 */
+/** 회비 정산 권한자가 보는 목록. 대기는 신청일 순, 처리됨은 처리일 최근 순 */
 async function listRequests(
   req: AuthedRequest,
   res: NextApiResponse,
   clubId: number
 ) {
-  try {
-    await requireClubAdmin(req.user.id, clubId);
+  // 회비 정산 영역 확인
+  const actor = await authorizeClubPermission(
+    res,
+    req.user.id,
+    clubId,
+    'MEMBERSHIP_FEE'
+  );
+  if (!actor) return;
 
+  try {
     const view = req.query.status;
     const statuses = VIEW_STATUSES.get(view);
     if (!statuses) {
@@ -122,12 +129,6 @@ async function listRequests(
       message: '조회했습니다',
     });
   } catch (error) {
-    if (error instanceof ClubAuthError) {
-      return res.status(error.status).json({
-        error: error.message,
-        status: error.status,
-      });
-    }
     console.error('Error in leave-requests GET:', error);
     return res.status(500).json({
       error: '처리 중 오류가 발생했습니다',
