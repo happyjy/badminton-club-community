@@ -53,6 +53,26 @@ describe('회비 API 권한', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('휴회 신청의 목록·승인·거절 API도 ADMIN을 확인하지 않고 회비 정산 영역을 검사한다', () => {
+    const base = 'src/pages/api/clubs/[id]/leave-requests';
+    const files = [
+      'index.ts',
+      '[requestId]/approve.ts',
+      '[requestId]/reject.ts',
+    ];
+    const offenders = files.filter((file) => {
+      const code = fs.readFileSync(
+        path.join(process.cwd(), base, file),
+        'utf8'
+      );
+      return (
+        /Role\.ADMIN|'ADMIN'|requireClubAdmin/.test(code) ||
+        !code.includes("'MEMBERSHIP_FEE'")
+      );
+    });
+    expect(offenders).toEqual([]);
+  });
+
   it('회비 화면과 회원별 회비 상세는 회비 정산 권한으로 막는다', () => {
     const pagesDir = path.join(
       process.cwd(),

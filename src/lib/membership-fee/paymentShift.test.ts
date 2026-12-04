@@ -22,6 +22,7 @@ const ctx = (over: Partial<ShiftContext> = {}): ShiftContext => ({
   memberLeftAtMap: new Map<number, Date | null>([[1, null]]),
   leaveMap: new Map([[1, [leave(4, 4)]]]),
   paidByMember: new Map([[1, in2026(4, 5)]]),
+  exemptionsByMember: new Map(),
   ...over,
 });
 
@@ -51,6 +52,22 @@ describe('nextShiftTarget', () => {
     });
 
     expect(nextShiftTarget(context, 1, { year: 2026, month: 4 })).toBeNull();
+  });
+});
+
+describe('nextShiftTarget 면제', () => {
+  it('면제 달은 건너뛴다', () => {
+    const context = ctx({
+      paidByMember: new Map([[1, in2026(4)]]),
+      exemptionsByMember: new Map([
+        [1, [{ year: 2026, startMonth: 5, endMonth: 5 }]],
+      ]),
+    });
+
+    expect(nextShiftTarget(context, 1, { year: 2026, month: 4 })).toEqual({
+      year: 2026,
+      month: 6,
+    });
   });
 });
 
@@ -89,6 +106,100 @@ describe('planPaymentShifts', () => {
       ['p4', 7],
       ['p5', 8],
     ]);
+  });
+
+  it('같은 달 두 건(부족분 충당)은 같은 달로 함께 옮긴다', () => {
+    const context = ctx({ paidByMember: new Map([[1, in2026(4)]]) });
+
+    const { moves, failed } = planPaymentShifts(context, [
+      payment('a', 4),
+      payment('b', 4),
+    ]);
+
+    expect(failed).toEqual([]);
+    expect(moves.map((m) => [m.payment.id, m.to])).toEqual([
+      ['a', { year: 2026, month: 5 }],
+      ['b', { year: 2026, month: 5 }],
+    ]);
+  });
+
+  it('다른 달의 납부는 같은 달 묶음과 다른 달을 받는다', () => {
+    const context = ctx({
+      leaveMap: new Map([[1, [leave(3, 4)]]]),
+      paidByMember: new Map([[1, in2026(3, 4)]]),
+    });
+
+    const { moves } = planPaymentShifts(context, [
+      payment('m3', 3),
+      payment('a', 4),
+      payment('b', 4),
+    ]);
+
+    expect(moves.map((m) => [m.payment.id, m.to.month])).toEqual([
+      ['m3', 5],
+      ['a', 6],
+      ['b', 6],
+    ]);
+  });
+
+  it('다른 회원의 같은 달 납부는 각각 따로 옮긴다', () => {
+    const context = ctx({
+      memberStartAtMap: new Map([
+        [1, new Date(2025, 0, 1)],
+        [2, new Date(2025, 0, 1)],
+      ]),
+      memberLeftAtMap: new Map<number, Date | null>([
+        [1, null],
+        [2, null],
+      ]),
+      leaveMap: new Map([
+        [1, [leave(4, 4)]],
+        [2, [leave(4, 4)]],
+      ]),
+      paidByMember: new Map([
+        [1, in2026(4)],
+        [2, in2026(4, 5)],
+      ]),
+    });
+
+    const { moves } = planPaymentShifts(context, [
+      payment('a', 4, 1),
+      payment('b', 4, 2),
+    ]);
+
+    expect(moves.map((m) => [m.payment.id, m.to.month])).toEqual([
+      ['a', 5],
+      ['b', 6],
+    ]);
+  });
+
+  it('의무가 있는 달의 같은 달 묶음은 전부 실패로 돌려준다', () => {
+    expect(
+      planPaymentShifts(ctx(), [payment('a', 5), payment('b', 5)])
+    ).toEqual({
+      moves: [],
+      failed: [
+        { paymentId: 'a', reason: '의무가 있는 달의 납부는 옮길 수 없습니다' },
+        { paymentId: 'b', reason: '의무가 있는 달의 납부는 옮길 수 없습니다' },
+      ],
+    });
+  });
+
+  it('같은 달 두 건이 옮길 의무월이 없으면 둘 다 실패로 돌려준다', () => {
+    const context = ctx({
+      leaveMap: new Map(),
+      memberLeftAtMap: new Map([[1, new Date(2026, 2, 31)]]),
+    });
+
+    expect(
+      planPaymentShifts(context, [payment('a', 4), payment('b', 4)])
+    ).toEqual({
+      moves: [],
+      failed: [
+        { paymentId: 'a', reason: '옮길 의무월이 없습니다' },
+        { paymentId: 'b', reason: '옮길 의무월이 없습니다' },
+      ],
+    });
   });
 
   it('의무가 있는 달의 납부는 옮기지 않는다', () => {

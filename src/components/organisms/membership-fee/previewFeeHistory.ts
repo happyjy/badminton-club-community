@@ -102,4 +102,5 @@ export const PREVIEW_FEE_HISTORY: MemberFeeHistory = {
       reason: '병가',
     },
   ],
+  feeBankAccount: '카카오뱅크 0000-00-0000000 예금주 회원 A',
 };

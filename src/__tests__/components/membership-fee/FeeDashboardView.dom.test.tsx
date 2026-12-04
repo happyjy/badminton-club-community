@@ -66,7 +66,7 @@ const grid = () =>
   within(screen.getByRole('table', { name: '회원별 납부 현황' }));
 
 describe('FeeDashboardView', () => {
-  it('바로가기 6개가 각 화면을 가리킨다', () => {
+  it('바로가기가 각 화면을 가리킨다', () => {
     render(<FeeDashboardView {...base} />);
     const href = (name: string) =>
       screen.getByRole('link', { name }).getAttribute('href');
@@ -80,6 +80,45 @@ describe('FeeDashboardView', () => {
     expect(href('입금 내역 처리')).toBe('/clubs/1/membership-fee/process');
     expect(href('리포트')).toBe('/clubs/1/membership-fee/report');
     expect(href('업로드 이력')).toBe('/clubs/1/membership-fee/batches');
+  });
+
+  it('바로가기에 휴회 신청이 있다', () => {
+    render(<FeeDashboardView {...base} />);
+    expect(
+      screen.getByRole('link', { name: '휴회 신청' }).getAttribute('href')
+    ).toBe('/clubs/1/membership-fee/leave-requests');
+  });
+
+  describe('대기 중인 휴회 신청 줄', () => {
+    it('대기가 있으면 건수와 링크를 보인다', () => {
+      render(
+        <FeeDashboardView
+          {...base}
+          dashboard={{ ...DASHBOARD, pendingLeaveRequests: 2 }}
+        />
+      );
+      const link = screen.getByRole('link', {
+        name: /대기 중인 휴회 신청 2건/,
+      });
+      expect(link.getAttribute('href')).toBe(
+        '/clubs/1/membership-fee/leave-requests'
+      );
+    });
+
+    it('0건이면 보이지 않는다', () => {
+      render(
+        <FeeDashboardView
+          {...base}
+          dashboard={{ ...DASHBOARD, pendingLeaveRequests: 0 }}
+        />
+      );
+      expect(screen.queryByText(/대기 중인 휴회 신청/)).toBeNull();
+    });
+
+    it('데이터가 없으면 보이지 않는다', () => {
+      render(<FeeDashboardView {...base} dashboard={undefined} />);
+      expect(screen.queryByText(/대기 중인 휴회 신청/)).toBeNull();
+    });
   });
 
   it('데이터가 아직 없어도 바로가기는 보인다', () => {

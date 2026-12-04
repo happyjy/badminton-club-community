@@ -26,6 +26,10 @@ model ClubCustomSettings {
   // 메뉴 노출 설정
   tournamentMenuEnabled Boolean @default(true) // 대회 신청 메뉴 노출 여부
 
+  // 회비 설정
+  leaveRequestMaxMonths Int     @default(2) // 휴회 신청 한 번에 신청할 수 있는 최대 개월 수
+  feeBankAccount        String? // 회비 계좌 한 줄 (비우면 입금 안내를 숨김)
+
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 

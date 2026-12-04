@@ -16,7 +16,8 @@ export type StatusDomain =
   | 'tournament'
   | 'feeRecord'
   | 'feeMonth'
-  | 'paymentKind';
+  | 'paymentKind'
+  | 'leaveRequest';
 
 const TONES: Record<StatusDomain, Record<string, Tone>> = {
   guest: {
@@ -73,6 +74,13 @@ const TONES: Record<StatusDomain, Record<string, Tone>> = {
     EVENT: 'neutral',
     OTHER: 'neutral',
     INTEREST: 'neutral',
+  },
+  // 회원의 휴회 신청. 승인된 휴회 칸은 feeMonth의 LEAVE를 쓴다.
+  leaveRequest: {
+    PENDING: 'warning',
+    APPROVED: 'positive',
+    REJECTED: 'negative',
+    CANCELED: 'neutral',
   },
 };
 

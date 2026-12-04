@@ -77,3 +77,36 @@ export async function sendGuestApplicationEmail({
     throw error;
   }
 }
+
+/**
+ * 휴회 신청 알림을 받는 사람마다 한 통씩 보낸다.
+ * 서로의 주소가 보이지 않게 하고, 한 명이 실패해도 나머지는 보낸다.
+ * 실패가 있으면 건수만 담아 던진다(주소는 남기지 않는다).
+ */
+export async function sendLeaveRequestEmail({
+  recipients,
+  subject,
+  html,
+}: {
+  recipients: string[];
+  subject: string;
+  html: string;
+}): Promise<void> {
+  const results = await Promise.allSettled(
+    recipients.map((to) =>
+      transporter.sendMail({
+        from: process.env.EMAIL_USER,
+        to,
+        subject,
+        html,
+      })
+    )
+  );
+
+  const failed = results.filter((r) => r.status === 'rejected').length;
+  if (failed > 0) {
+    throw new Error(
+      `휴회 신청 알림 메일 전송 실패: ${failed}/${recipients.length}건`
+    );
+  }
+}

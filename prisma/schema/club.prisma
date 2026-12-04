@@ -90,6 +90,8 @@ model ClubMember {
   membershipPaymentsAsMember    MembershipPayment[]   @relation("MembershipPaymentMember")
   membershipPaymentsAsConfirmer MembershipPayment[]   @relation("MembershipPaymentConfirmer")
   memberLeaves                  MemberLeave[]
+  leaveRequests                 LeaveRequest[] @relation("LeaveRequestMember")
+  decidedLeaveRequests          LeaveRequest[] @relation("LeaveRequestDecider")
   parkingRequests               ParkingRequest[]
 
   @@unique([clubId, userId])

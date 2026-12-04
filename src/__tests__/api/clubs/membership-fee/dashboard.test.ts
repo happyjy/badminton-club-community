@@ -33,6 +33,7 @@ interface Member {
   obligationMonths: number[];
   exemptMonths: number[];
   leaveMonths: number[];
+  cells: Record<number, string>;
   feeObligationStartMonth: string | null;
   isLeft: boolean;
   leftMonth?: number;
@@ -72,6 +73,7 @@ async function dashboard(year = 2026) {
           needsReview: number;
         };
       };
+      pendingLeaveRequests: number;
     };
   };
   const member = (name: string) =>
@@ -317,6 +319,58 @@ describe('GET /api/clubs/[id]/membership-fee/dashboard', () => {
       const { data } = await dashboard(2025);
 
       expect(data.latestUpload.pendingWork.unmatched).toBe(1);
+    });
+  });
+
+  describe('대기 중인 휴회 신청 (pendingLeaveRequests)', () => {
+    const range = {
+      startYear: 2026,
+      startMonth: 10,
+      endYear: 2026,
+      endMonth: 12,
+      reason: '출장',
+    };
+
+    it('신청이 없으면 0건이다', async () => {
+      const { data } = await dashboard();
+
+      expect(data.pendingLeaveRequests).toBe(0);
+    });
+
+    it('대기 중인 것만 그 클럽에서 센다', async () => {
+      fakeDb.addLeaveRequest({ clubMemberId: 1, ...range });
+      fakeDb.addLeaveRequest({ clubMemberId: 4, ...range });
+      for (const status of ['APPROVED', 'REJECTED', 'CANCELED']) {
+        fakeDb.addLeaveRequest({ clubMemberId: 3, ...range, status });
+      }
+      const count = jest.spyOn(fakeDb.prisma.leaveRequest, 'count');
+
+      try {
+        const { data } = await dashboard();
+
+        expect(data.pendingLeaveRequests).toBe(2);
+        // 메모리 DB는 관계 조건을 보지 않으므로 거는 조건을 직접 본다
+        expect(count.mock.calls).toEqual([
+          [{ where: { status: 'PENDING', clubMember: { clubId: CLUB_ID } } }],
+        ]);
+      } finally {
+        count.mockRestore();
+      }
+    });
+
+    it('대기 신청이 있어도 회원별 현황과 요약이 그대로다', async () => {
+      const before = await dashboard();
+      fakeDb.addLeaveRequest({ clubMemberId: 1, ...range });
+      const after = await dashboard();
+
+      expect(after.data.pendingLeaveRequests).toBe(1);
+      expect(after.member('가나다').cells).toEqual(
+        before.member('가나다').cells
+      );
+      expect(['FUTURE', 'UNPAID']).toContain(after.member('가나다').cells[12]);
+      expect(after.data.members).toEqual(before.data.members);
+      expect(after.data.summary).toEqual(before.data.summary);
+      expect(after.data.latestUpload).toEqual(before.data.latestUpload);
     });
   });
 });

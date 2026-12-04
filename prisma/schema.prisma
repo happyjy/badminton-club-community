@@ -175,6 +175,8 @@ model ClubMember {
   membershipPaymentsAsMember    MembershipPayment[]   @relation("MembershipPaymentMember")
   membershipPaymentsAsConfirmer MembershipPayment[]   @relation("MembershipPaymentConfirmer")
   memberLeaves                  MemberLeave[]
+  leaveRequests                 LeaveRequest[] @relation("LeaveRequestMember")
+  decidedLeaveRequests          LeaveRequest[] @relation("LeaveRequestDecider")
   parkingRequests               ParkingRequest[]
 
   @@unique([clubId, userId])
@@ -215,10 +217,44 @@ model MemberLeave {
   createdAt    DateTime @default(now())
 
   // Relations
-  clubMember ClubMember @relation(fields: [clubMemberId], references: [id], onDelete: Cascade)
+  clubMember   ClubMember    @relation(fields: [clubMemberId], references: [id], onDelete: Cascade)
+  leaveRequest LeaveRequest?
 
   @@index([clubMemberId])
   @@index([clubMemberId, startYear, startMonth])
+}
+
+
+// 휴회 신청 상태
+enum LeaveRequestStatus {
+  PENDING   // 대기
+  APPROVED  // 승인
+  REJECTED  // 거절
+  CANCELED  // 회원이 취소
+}
+
+// 회원이 내는 휴회 신청 (임원이 승인하면 MemberLeave가 만들어진다)
+model LeaveRequest {
+  id            Int                @id @default(autoincrement())
+  clubMemberId  Int
+  startYear     Int
+  startMonth    Int                // 1~12
+  endYear       Int                // MemberLeave와 달리 꼭 있다
+  endMonth      Int                // 1~12
+  reason        String             // 50자까지
+  status        LeaveRequestStatus @default(PENDING)
+  createdAt     DateTime           @default(now())
+  decidedById   Int?               // 승인·거절한 임원 (ClubMember)
+  decidedAt     DateTime?          // 승인·거절·취소한 때
+  rejectReason  String?            // 거절 사유, 100자까지
+  memberLeaveId Int?               @unique // 승인으로 만든 휴회. 휴회를 지우면 NULL
+
+  // Relations
+  clubMember  ClubMember   @relation("LeaveRequestMember", fields: [clubMemberId], references: [id], onDelete: Cascade)
+  decidedBy   ClubMember?  @relation("LeaveRequestDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  memberLeave MemberLeave? @relation(fields: [memberLeaveId], references: [id], onDelete: SetNull)
+
+  @@index([clubMemberId, status])
 }
 
 
@@ -654,6 +690,10 @@ model ClubCustomSettings {
 
   // 메뉴 노출 설정
   tournamentMenuEnabled Boolean @default(true) // 대회 신청 메뉴 노출 여부
+
+  // 회비 설정
+  leaveRequestMaxMonths Int     @default(2) // 휴회 신청 한 번에 신청할 수 있는 최대 개월 수
+  feeBankAccount        String? // 회비 계좌 한 줄 (비우면 입금 안내를 숨김)
 
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt

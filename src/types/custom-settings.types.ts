@@ -23,6 +23,13 @@ export interface MenuSettings {
   feeMenuEnabled?: boolean;
 }
 
+export interface FeeSettings {
+  /** 회원의 내 회비에 보일 입금 계좌 안내. 없으면 null */
+  feeBankAccount: string | null;
+  /** 휴회 신청 한 번에 신청할 수 있는 최대 개월 수 (1~12) */
+  leaveRequestMaxMonths: number;
+}
+
 export interface ClubCustomSettings {
   clubHome: ClubHomeSettings;
   guestPage: GuestPageSettings;

@@ -60,6 +60,13 @@ describe('statusTone', () => {
     expect(statusTone('paymentKind', 'INTEREST')).toBe('neutral');
   });
 
+  it('휴회 신청: 대기는 주의, 승인은 긍정, 거절은 부정, 취소는 중립', () => {
+    expect(statusTone('leaveRequest', 'PENDING')).toBe('warning');
+    expect(statusTone('leaveRequest', 'APPROVED')).toBe('positive');
+    expect(statusTone('leaveRequest', 'REJECTED')).toBe('negative');
+    expect(statusTone('leaveRequest', 'CANCELED')).toBe('neutral');
+  });
+
   it('모르는 상태값은 중립이다', () => {
     expect(statusTone('guest', 'SOMETHING_NEW')).toBe('neutral');
   });

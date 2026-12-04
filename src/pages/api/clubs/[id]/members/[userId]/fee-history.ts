@@ -86,7 +86,7 @@ export default withAuth(async function handler(
       });
     }
 
-    const [latestTx, allPayments, leaves] = await Promise.all([
+    const [latestTx, allPayments, leaves, customSettings] = await Promise.all([
       prisma.paymentRecord.aggregate({
         where: { clubId },
         _max: { transactionDate: true },
@@ -102,6 +102,10 @@ export default withAuth(async function handler(
         },
       }),
       prisma.memberLeave.findMany({ where: { clubMemberId: member.id } }),
+      prisma.clubCustomSettings.findUnique({
+        where: { clubId },
+        select: { feeBankAccount: true },
+      }),
     ]);
 
     const base = {
@@ -129,6 +133,8 @@ export default withAuth(async function handler(
           endMonth,
           reason,
         })),
+      // 회비 대상 아님 회원에게도 같이 내려준다
+      feeBankAccount: customSettings?.feeBankAccount ?? null,
     };
 
     if (member.feeExcluded) {

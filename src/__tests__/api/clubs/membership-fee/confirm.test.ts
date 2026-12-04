@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import {
   applyPlan,
+  loadPlannerContext,
+  planRecord,
   type RecordPlan,
 } from '@/lib/membership-fee/confirmPlanner';
 import confirmHandler from '@/pages/api/clubs/[id]/membership-fee/records/[recordId]/confirm';
@@ -11,7 +13,7 @@ import bulkUnconfirmHandler from '@/pages/api/clubs/[id]/membership-fee/records/
 
 import { ADMIN_MEMBER_ID, buildRes, CLUB_ID, fakeDb } from './fakeFeeDb';
 
-import type { Prisma } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import type { NextApiRequest, NextApiResponse } from 'next';
 
 jest.mock('@/lib/prisma', () => ({
@@ -692,5 +694,60 @@ describe('확정 취소', () => {
       nonFeeAmount: 0,
       nonFeeKind: null,
     });
+  });
+});
+
+describe('대기 중인 휴회 신청은 입금 확정 계획에 들어가지 않는다', () => {
+  /** 5월에 낸 한 달 치. 1~4월을 냈으니 5월로 배정된다 */
+  const planDeposit = async () =>
+    planRecord(
+      await loadPlannerContext(
+        fakeDb.prisma as unknown as PrismaClient,
+        CLUB_ID
+      ),
+      {
+        memberIds: [1],
+        transactionDate: new Date(2026, 4, 10, 10),
+        amount: 25000,
+        nonFeeAmount: 0,
+        monthHints: null,
+        matchConfidence: 1,
+      }
+    );
+  const may = { year: 2026, month: 5 };
+  const requestMayAndJune = () =>
+    fakeDb.addLeaveRequest({
+      clubMemberId: 1,
+      startYear: 2026,
+      startMonth: 5,
+      endYear: 2026,
+      endMonth: 6,
+      reason: '출장',
+    });
+
+  it('신청한 달이 그대로 배정되고 계획 전체가 같다', async () => {
+    const before = await planDeposit();
+    expect(before.selections).toEqual([may]);
+
+    requestMayAndJune();
+
+    expect(await planDeposit()).toEqual(before);
+    // 같은 기간이 휴회로 등록되면 계획이 달라진다 (위 비교가 헛되지 않은지 본다)
+    fakeDb.addLeave(1, may, { year: 2026, month: 6 });
+    expect((await planDeposit()).selections).toEqual([
+      { year: 2026, month: 7 },
+    ]);
+  });
+
+  it('확정하면 신청한 달의 납부로 저장된다', async () => {
+    requestMayAndJune();
+    const record = matched({ memberIds: [1] });
+
+    const { data } = await bulkConfirm([record]);
+
+    expect(data.results.success).toEqual([record]);
+    expect(paymentsOf(1)).toEqual([
+      { ...may, amount: 25000, period: 'MONTHLY' },
+    ]);
   });
 });

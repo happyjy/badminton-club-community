@@ -255,6 +255,8 @@ export interface MemberFeeHistory {
   pendingDeposits: { transactionDate: string; amount: number }[];
   /** 고른 해와 겹치는 휴회 */
   leaves: FeeHistoryLeave[];
+  /** 클럽이 안내하는 회비 입금 계좌. 정하지 않았으면 null */
+  feeBankAccount: string | null;
 }
 
 // 회원 납부 현황
@@ -339,6 +341,8 @@ export interface PaymentDashboardData {
   members: MemberPaymentStatus[];
   summary: DashboardSummary;
   latestUpload: LatestUploadInfo;
+  /** 대기 중인 휴회 신청 건수 */
+  pendingLeaveRequests: number;
 }
 
 // API 요청/응답 타입
