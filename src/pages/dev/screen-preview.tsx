@@ -431,6 +431,7 @@ export default function ScreenPreviewPage() {
         isAdmin,
         tournamentMenuEnabled: true,
         feeMenuEnabled: true,
+        permissions: isAdmin ? ['MEMBERSHIP_FEE', 'PERMISSION_ADMIN'] : [],
       })}
       currentPath={
         screen === 'my-fee' ? '/clubs/1/my-fee' : '/clubs/1/attendance'

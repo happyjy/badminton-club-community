@@ -49,8 +49,20 @@ const mockCountGuestPosts = prisma.guestPost.count as unknown as AsyncMock;
 const mockFindGuestPosts = prisma.guestPost.findMany as unknown as AsyncMock;
 const mockFindComments = prisma.guestComment.findMany as unknown as AsyncMock;
 
-const ADMIN = { id: 1, role: 'ADMIN', status: 'APPROVED', name: '임원' };
-const MEMBER = { id: 2, role: 'MEMBER', status: 'APPROVED', name: '회원' };
+const ADMIN = {
+  id: 1,
+  role: 'ADMIN',
+  status: 'APPROVED',
+  name: '임원',
+  permissions: [],
+};
+const MEMBER = {
+  id: 2,
+  role: 'MEMBER',
+  status: 'APPROVED',
+  name: '회원',
+  permissions: [],
+};
 
 function createRes() {
   const res = {
@@ -125,6 +137,11 @@ describe('개인정보 노출 차단', () => {
 
     it('내 정보는 조회할 수 있다', async () => {
       loginAs(5, { ...MEMBER, id: 5 });
+      expect((await call(memberHandler, query)).statusCode).toBe(200);
+    });
+
+    it('관리자가 아닌 회비 정산 권한자는 다른 회원 정보를 읽는다', async () => {
+      loginAs(3, { ...MEMBER, id: 3, permissions: ['MEMBERSHIP_FEE'] });
       expect((await call(memberHandler, query)).statusCode).toBe(200);
     });
 

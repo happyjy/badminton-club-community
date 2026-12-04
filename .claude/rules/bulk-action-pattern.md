@@ -70,7 +70,7 @@ export default withAuth(async function handler(req, res) {
     return res.status(405).json({ error: '...', status: 405 });
 
   // 1) clubId 검증
-  // 2) ADMIN 권한 검증 (Role.ADMIN)
+  // 2) 회비 정산 영역 검증 — authorizeClubPermission(res, req.user.id, clubId, 'MEMBERSHIP_FEE'), if (!actor) return;
   // 3) bulk<Action>Schema.safeParse(req.body)
   // 4) prisma.paymentRecord.findMany — clubId 일치하는 record 조회
   // 5) record별 검증 → results.success / results.failed에 분류

@@ -51,6 +51,8 @@ export interface ClubMember extends BaseEntity {
   nationalTournamentLevel?: string | null;
   lessonPeriod?: string | null;
   playingPeriod?: string | null;
+  permissions?: string[];
+  position?: string | null;
   user?: UserProfile;
 }
 

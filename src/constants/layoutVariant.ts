@@ -19,6 +19,7 @@ const ADMIN = new Set([
   '/clubs/[id]/members/[userId]',
   '/clubs/[id]/guest/check',
   '/clubs/[id]/custom',
+  '/clubs/[id]/permissions',
   '/clubs/[id]/membership-fee',
   '/clubs/[id]/membership-fee/batches',
   '/clubs/[id]/membership-fee/process',

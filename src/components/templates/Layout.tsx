@@ -22,6 +22,7 @@ import { setClubData } from '@/store/features/clubSlice';
 import { ClubMember, User, ClubWithDetails } from '@/types';
 import { LayoutProps } from '@/types/components.types';
 import { Status } from '@/types/enums';
+import { activePermissions } from '@/utils/permissions';
 
 // useAuth 훅이 반환하는 데이터 타입 정의
 interface AuthData {
@@ -118,6 +119,7 @@ export function Layout({ children }: LayoutProps) {
           clubMember?.status === Status.APPROVED,
         tournamentMenuEnabled: menuSettings?.tournamentMenuEnabled ?? true,
         feeMenuEnabled: menuSettings?.feeMenuEnabled ?? false,
+        permissions: activePermissions(clubMember),
       })
     : [];
 

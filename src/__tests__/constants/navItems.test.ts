@@ -62,12 +62,51 @@ describe('getNavItems — 누가 무엇을 보는가', () => {
     ).not.toContain('myFee');
   });
 
-  it('운영진은 관리 메뉴(회원·게스트 확인·회비 관리·클럽 설정)가 더해진다', () => {
-    const admin = getNavItems({ ...member, isAdmin: true });
+  const adminKeys = (context: NavContext) =>
+    getNavItems(context)
+      .filter((item) => item.section === 'admin')
+      .map((item) => item.key);
 
+  it('영역이 모두 있는 관리자는 관리 메뉴 다섯을 이 순서로 본다', () => {
     expect(
-      admin.filter((item) => item.section === 'admin').map((item) => item.key)
-    ).toEqual(['members', 'guestCheck', 'membershipFee', 'custom']);
+      adminKeys({
+        ...member,
+        isAdmin: true,
+        permissions: ['MEMBERSHIP_FEE', 'PERMISSION_ADMIN'],
+      })
+    ).toEqual([
+      'members',
+      'guestCheck',
+      'membershipFee',
+      'permissions',
+      'custom',
+    ]);
+  });
+
+  it('영역이 없는 관리자에게는 회비 관리·권한 관리가 없다', () => {
+    expect(adminKeys({ ...member, isAdmin: true })).toEqual([
+      'members',
+      'guestCheck',
+      'custom',
+    ]);
+  });
+
+  it('관리자가 아닌 회비 정산 권한자는 관리 구역에 회비 관리만 본다', () => {
+    expect(adminKeys({ ...member, permissions: ['MEMBERSHIP_FEE'] })).toEqual([
+      'membershipFee',
+    ]);
+  });
+
+  it('권한 관리는 하위 화면에서도 켜진다', () => {
+    const item = find(
+      { ...member, isAdmin: true, permissions: ['PERMISSION_ADMIN'] },
+      'permissions'
+    );
+    expect(item.href).toBe('/clubs/1/permissions');
+    expect(item.label).toBe('권한 관리');
+    expect(item.tab).toBe(false);
+    expect(item.isActive('/clubs/1/permissions')).toBe(true);
+    expect(item.isActive('/clubs/1/permissions/log')).toBe(true);
   });
 
   it('회원에게는 관리 메뉴가 없다', () => {
@@ -111,7 +150,11 @@ describe('getNavItems — 누가 무엇을 보는가', () => {
 });
 
 describe('getNavItems — 현재 위치', () => {
-  const admin = { ...member, isAdmin: true };
+  const admin: NavContext = {
+    ...member,
+    isAdmin: true,
+    permissions: ['MEMBERSHIP_FEE', 'PERMISSION_ADMIN'],
+  };
   const activeKeys = (path: string) =>
     getNavItems(admin)
       .filter((item) => item.isActive(path))

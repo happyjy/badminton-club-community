@@ -65,9 +65,9 @@ const client = new PrismaClient();
 ```ts
 import { NextApiRequest, NextApiResponse } from 'next';
 
+import { authorizeClubPermission } from '@/lib/clubAuth';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/lib/session';
-import { Role } from '@/types/enums';
 // (필요 시) import { someSchema } from '@/schemas/...';
 
 export default withAuth(async function handler(
@@ -92,16 +92,16 @@ export default withAuth(async function handler(
   }
   const clubIdNumber = Number(clubId);
 
-  // 3) 권한 검증 (관리자 전용 API의 경우)
-  const adminMember = await prisma.clubMember.findFirst({
-    where: { userId: req.user.id, clubId: clubIdNumber, role: Role.ADMIN },
-  });
-  if (!adminMember) {
-    return res.status(403).json({
-      error: '권한이 없습니다',
-      status: 403,
-    });
-  }
+  // 3) 권한 검증 — 영역이 있는 기능(지금은 회비 정산)은 영역을 확인한다.
+  //    막히면 authorizeClubPermission이 403 { error, status } 응답을 보내고 null을 돌려준다.
+  const actor = await authorizeClubPermission(
+    res,
+    req.user.id,
+    clubIdNumber,
+    'MEMBERSHIP_FEE'
+  );
+  if (!actor) return;
+  // actor.id는 확정자·작성자 같은 기록용 ClubMember id로 쓴다.
 
   try {
     // 4) 입력 스키마 검증 (zod safeParse)
@@ -123,7 +123,11 @@ export default withAuth(async function handler(
 
 - **`withAuth` 래핑**: `src/lib/session.ts`의 `withAuth`로 감싸 인증된 사용자만 통과하도록 한다. `req.user.id`는 이 단계 통과 후 보장됨.
 - **메소드 가드 → path param → 권한** 순서: 비싼 DB 호출(권한 검증) 전에 값싼 검증을 먼저 한다.
-- **권한 검증은 `Role.ADMIN`** 으로 `prisma.clubMember.findFirst` — 관리자 전용 API의 표준 패턴.
+- **권한 검증은 기능에 영역이 있느냐로 갈린다.**
+  - 영역이 있는 기능(지금은 회비 정산 `MEMBERSHIP_FEE`, 권한 관리 `PERMISSION_ADMIN`)은 `authorizeClubPermission(res, req.user.id, clubId, '<영역>')`을 쓴다. `if (!actor) return;`로 끝낸다.
+  - 영역은 회원 상태가 `APPROVED`일 때만 동작한다. 관리자(`role`) 여부는 보지 않는다. 영역이 있으면 일반 회원도 통과하고, 영역이 없으면 관리자도 403이다.
+  - 영역이 없는 관리 기능(회원·게스트·클럽 설정·대회·게시판 관리 등)은 지금처럼 `Role.ADMIN` + `APPROVED`를 확인한다. `requireClubAdmin`을 쓰거나 `prisma.clubMember.findFirst({ where: { userId, clubId, role: Role.ADMIN, status: 'APPROVED' } })`로 본다. 이때는 `import { Role } from '@/types/enums'`가 필요하다. `requireClubAdmin`은 `ClubAuthError`를 던지므로, 잡아서 `{ error, status }`로 바꾸거나, `try` 밖에서 `findFirst` + `Role.ADMIN` + `APPROVED` 형태로 쓴다.
+  - 새 영역은 `src/constants/clubPermissions.ts`의 `CLUB_PERMISSIONS`에 값을 더하고, 이 호출에 그 값을 넘긴다.
 - **입력 검증은 zod `safeParse`** — `parseResult.success` 체크 후 `parseResult.error.errors[0].message`를 그대로 클라이언트에 노출 (한국어로 작성된 zod 메시지가 사용자에게 보여짐).
 - **try/catch는 비즈니스 로직만 감싼다** — 메소드 가드/path param/권한 검증은 try 밖. catch는 `console.error` + 500 응답.
 
@@ -132,7 +136,9 @@ export default withAuth(async function handler(
 - [ ] `withAuth(async function handler(...))` 형태
 - [ ] 메소드 가드가 첫 번째
 - [ ] clubId(또는 다른 path param) 검증이 두 번째
-- [ ] 관리자 전용이면 `Role.ADMIN` 권한 검증
+- [ ] 영역이 있는 기능이면 `authorizeClubPermission(res, req.user.id, clubId, '<영역>')` 후 `if (!actor) return;`, `Role.ADMIN`을 직접 확인하지 않는다
+- [ ] 영역이 없는 관리 기능이면 `Role.ADMIN` + `APPROVED` 확인
+- [ ] 회비 API를 더하면 `src/__tests__/guards/feePermission.test.ts`가 `'MEMBERSHIP_FEE'` 검사 유무를 확인한다
 - [ ] 입력 스키마는 zod `safeParse` 사용, 에러 메시지는 `errors[0].message`
 - [ ] try/catch는 비즈니스 로직만, catch에서 `console.error` + 500
 
@@ -185,9 +191,11 @@ export default withAuth(async function handler(
 
 가장 깔끔한 표준 예시:
 
-- `src/pages/api/clubs/[id]/membership-fee/records/[recordId]/skip.ts` — 단건 액션
-- `src/pages/api/clubs/[id]/membership-fee/records/bulk-unconfirm.ts` — 일괄 액션
-- `src/pages/api/clubs/[id]/membership-fee/records/index.ts` — GET 리스트
+- `src/pages/api/clubs/[id]/membership-fee/records/[recordId]/skip.ts` — 단건 액션 (회비 정산 영역 검사)
+- `src/pages/api/clubs/[id]/membership-fee/records/bulk-unconfirm.ts` — 일괄 액션 (회비 정산 영역 검사)
+- `src/pages/api/clubs/[id]/membership-fee/records/index.ts` — GET 리스트 (회비 정산 영역 검사)
+- `src/pages/api/clubs/[id]/permissions/index.ts` — 권한 관리 영역(`PERMISSION_ADMIN`) 검사
 
 싱글톤 정의: `src/lib/prisma.ts`
 인증 래퍼 정의: `src/lib/session.ts`
+영역 검사 정의: `src/lib/clubAuth.ts`의 `requireClubPermission`·`authorizeClubPermission`

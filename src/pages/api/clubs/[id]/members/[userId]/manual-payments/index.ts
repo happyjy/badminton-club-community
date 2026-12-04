@@ -1,11 +1,10 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 
-import { APPROVED_STATUS } from '@/lib/clubAuth';
+import { authorizeClubPermission } from '@/lib/clubAuth';
 import { manualPaymentBlockReason } from '@/lib/membership-fee/manualPayment';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/lib/session';
 import { manualPaymentSchema } from '@/schemas/membership-fee.schema';
-import { Role } from '@/types/enums';
 import type { ManualPaymentItem } from '@/types/membership-fee.types';
 
 /** 넣을 수 없는 달일 때 트랜잭션을 되돌리고 그 까닭을 400으로 알린다 */
@@ -62,20 +61,13 @@ export default withAuth(async function handler(
     });
   }
 
-  const adminMember = await prisma.clubMember.findFirst({
-    where: {
-      clubId,
-      userId: req.user.id,
-      role: Role.ADMIN,
-      status: APPROVED_STATUS,
-    },
-  });
-  if (!adminMember) {
-    return res.status(403).json({
-      error: '권한이 없습니다',
-      status: 403,
-    });
-  }
+  const actor = await authorizeClubPermission(
+    res,
+    req.user.id,
+    clubId,
+    'MEMBERSHIP_FEE'
+  );
+  if (!actor) return;
 
   try {
     const member = await prisma.clubMember.findUnique({
@@ -144,7 +136,7 @@ export default withAuth(async function handler(
           amount,
           period: 'MONTHLY',
           manualReason: reason,
-          confirmedById: adminMember.id,
+          confirmedById: actor.id,
         },
       });
     });

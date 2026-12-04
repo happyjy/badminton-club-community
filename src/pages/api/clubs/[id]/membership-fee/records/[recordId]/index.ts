@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { NextApiRequest, NextApiResponse } from 'next';
 
-import { APPROVED_STATUS } from '@/lib/clubAuth';
+import { authorizeClubPermission } from '@/lib/clubAuth';
 import {
   loadPlannerContext,
   ratesForYear,
@@ -19,7 +19,6 @@ import { rematchMembers } from '@/lib/membership-fee/uploadPipeline';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/lib/session';
 import { paymentRecordUpdateSchema } from '@/schemas/membership-fee.schema';
-import { Role } from '@/types/enums';
 
 /** 읽은 뒤 다른 요청이 먼저 상태를 바꿨다. 트랜잭션을 되돌리려고 던진다 */
 class StaleRecordError extends Error {}
@@ -46,22 +45,14 @@ export default withAuth(async function handler(
 
   const clubIdNumber = Number(clubId);
 
-  // ADMIN 권한 확인
-  const adminMember = await prisma.clubMember.findFirst({
-    where: {
-      userId: req.user.id,
-      clubId: clubIdNumber,
-      role: Role.ADMIN,
-      status: APPROVED_STATUS,
-    },
-  });
-
-  if (!adminMember) {
-    return res.status(403).json({
-      error: '권한이 없습니다',
-      status: 403,
-    });
-  }
+  // 회비 정산 영역 확인
+  const actor = await authorizeClubPermission(
+    res,
+    req.user.id,
+    clubIdNumber,
+    'MEMBERSHIP_FEE'
+  );
+  if (!actor) return;
 
   try {
     // 레코드 존재 여부 확인

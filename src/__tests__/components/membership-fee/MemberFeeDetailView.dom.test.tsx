@@ -56,11 +56,9 @@ const base: Props = {
   onSaveLeftInfo: () => {},
   onSubmitLeave: async () => true,
   onDeleteLeave: () => {},
-  positionInput: '',
-  onChangePosition: () => {},
   positionOrderInput: '',
   onChangePositionOrder: () => {},
-  onSavePosition: () => {},
+  onSavePositionOrder: () => {},
   orphanPayments: [],
   onShiftPayments: () => {},
   onToggleFeeExcluded: () => {},
@@ -188,8 +186,8 @@ describe('MemberFeeDetailView — 회비 설정', () => {
   });
 
   it('저장 중에는 저장을 누를 수 없다', () => {
-    render(<MemberFeeDetailView {...base} saving />);
-    // 회비 설정 저장과 직책 저장, 둘 다 잠긴다
+    render(<MemberFeeDetailView {...base} member={WITH_POSITION} saving />);
+    // 회비 설정 저장과 정렬 순서 저장, 둘 다 잠긴다
     const saveButtons = screen.getAllByRole('button', {
       name: /저장/,
     }) as HTMLButtonElement[];
@@ -338,53 +336,65 @@ describe('MemberFeeDetailView — 의무가 없는 달의 납부', () => {
   });
 });
 
+const WITH_POSITION = { ...base.member, position: '총무', positionOrder: 3 };
+
 describe('MemberFeeDetailView — 직책', () => {
-  it('직책과 정렬 순서를 보여 준다', () => {
+  it('직책은 글자로만 보이고 입력칸이 없다', () => {
     render(
       <MemberFeeDetailView
         {...base}
-        positionInput="총무"
+        member={WITH_POSITION}
         positionOrderInput="3"
       />
     );
 
-    expect((screen.getByLabelText('직책') as HTMLInputElement).value).toBe(
-      '총무'
-    );
+    expect(screen.getByText('총무')).toBeTruthy();
+    expect(screen.queryByLabelText('직책')).toBeNull();
+    expect(screen.queryByPlaceholderText(/회장, 총무/)).toBeNull();
     expect((screen.getByLabelText('정렬 순서') as HTMLInputElement).value).toBe(
       '3'
     );
   });
 
-  it('입력을 바꾸면 바뀐 값을 알린다', () => {
-    const onChangePosition = jest.fn();
+  it('직책이 없으면 권한 관리에서 정한다고 안내하고 정렬 순서는 숨긴다', () => {
+    render(<MemberFeeDetailView {...base} />);
+
+    expect(screen.getByText('없음')).toBeTruthy();
+    expect(screen.getByText('직책은 권한 관리에서 정합니다')).toBeTruthy();
+    expect(screen.queryByLabelText('정렬 순서')).toBeNull();
+    expect(screen.queryByRole('button', { name: '정렬 순서 저장' })).toBeNull();
+  });
+
+  it('정렬 순서를 바꾸면 바뀐 값을 알린다', () => {
     const onChangePositionOrder = jest.fn();
     render(
       <MemberFeeDetailView
         {...base}
-        onChangePosition={onChangePosition}
+        member={WITH_POSITION}
         onChangePositionOrder={onChangePositionOrder}
       />
     );
 
-    fireEvent.change(screen.getByLabelText('직책'), {
-      target: { value: '재무' },
-    });
     fireEvent.change(screen.getByLabelText('정렬 순서'), {
       target: { value: '2' },
     });
 
-    expect(onChangePosition).toHaveBeenCalledWith('재무');
     expect(onChangePositionOrder).toHaveBeenCalledWith('2');
   });
 
-  it('직책 저장 버튼을 누르면 저장을 알린다', async () => {
-    const onSavePosition = jest.fn();
-    render(<MemberFeeDetailView {...base} onSavePosition={onSavePosition} />);
+  it('정렬 순서 저장 버튼을 누르면 저장을 알린다', async () => {
+    const onSavePositionOrder = jest.fn();
+    render(
+      <MemberFeeDetailView
+        {...base}
+        member={WITH_POSITION}
+        onSavePositionOrder={onSavePositionOrder}
+      />
+    );
 
-    await click(screen.getByRole('button', { name: '직책 저장' }));
+    await click(screen.getByRole('button', { name: '정렬 순서 저장' }));
 
-    expect(onSavePosition).toHaveBeenCalledTimes(1);
+    expect(onSavePositionOrder).toHaveBeenCalledTimes(1);
   });
 
   it('무엇에 쓰이는지 알려 준다', () => {

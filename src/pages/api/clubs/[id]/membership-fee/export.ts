@@ -1,12 +1,11 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 
-import { APPROVED_STATUS } from '@/lib/clubAuth';
+import { authorizeClubPermission } from '@/lib/clubAuth';
 import { buildFeeStatusWorkbook } from '@/lib/membership-fee/exportWorkbook';
 import { loadFeeStatusExport } from '@/lib/membership-fee/feeStatusExport';
 import { kstYearMonth } from '@/lib/membership-fee/kst';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/lib/session';
-import { Role } from '@/types/enums';
 
 /**
  * GET: 연간 월회비 납부현황표를 엑셀 파일로 내려 준다 (관리자).
@@ -43,20 +42,13 @@ export default withAuth(async function handler(
     });
   }
 
-  const adminMember = await prisma.clubMember.findFirst({
-    where: {
-      userId: req.user.id,
-      clubId: clubIdNumber,
-      role: Role.ADMIN,
-      status: APPROVED_STATUS,
-    },
-  });
-  if (!adminMember) {
-    return res.status(403).json({
-      error: '권한이 없습니다',
-      status: 403,
-    });
-  }
+  const actor = await authorizeClubPermission(
+    res,
+    req.user.id,
+    clubIdNumber,
+    'MEMBERSHIP_FEE'
+  );
+  if (!actor) return;
 
   try {
     const { rows, asOf, stamp } = await loadFeeStatusExport(

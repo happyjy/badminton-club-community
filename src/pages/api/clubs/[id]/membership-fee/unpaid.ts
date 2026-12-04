@@ -1,6 +1,6 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 
-import { APPROVED_STATUS } from '@/lib/clubAuth';
+import { authorizeClubPermission } from '@/lib/clubAuth';
 import { isMonthExempt } from '@/lib/membership-fee/exemption';
 import {
   isMonthObligated,
@@ -8,7 +8,6 @@ import {
 } from '@/lib/membership-fee/feeObligation';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/lib/session';
-import { Role } from '@/types/enums';
 
 export default withAuth(async function handler(
   req: NextApiRequest & { user: { id: number } },
@@ -34,22 +33,14 @@ export default withAuth(async function handler(
   const year = yearQuery ? Number(yearQuery) : new Date().getFullYear();
   const month = monthQuery ? Number(monthQuery) : new Date().getMonth() + 1;
 
-  // ADMIN 권한 확인
-  const adminMember = await prisma.clubMember.findFirst({
-    where: {
-      userId: req.user.id,
-      clubId: clubIdNumber,
-      role: Role.ADMIN,
-      status: APPROVED_STATUS,
-    },
-  });
-
-  if (!adminMember) {
-    return res.status(403).json({
-      error: '권한이 없습니다',
-      status: 403,
-    });
-  }
+  // 회비 정산 영역 확인
+  const actor = await authorizeClubPermission(
+    res,
+    req.user.id,
+    clubIdNumber,
+    'MEMBERSHIP_FEE'
+  );
+  if (!actor) return;
 
   try {
     // 클럽 회원 조회 (APPROVED 상태만, 회비 의무 시작일 포함). 회비 대상 아님(코치 등)은 뺀다.

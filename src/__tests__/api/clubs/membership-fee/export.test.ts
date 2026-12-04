@@ -62,6 +62,7 @@ beforeEach(() => {
     role: 'ADMIN',
     status: 'APPROVED',
     name: '나회장',
+    permissions: ['MEMBERSHIP_FEE'],
     feeObligationStartAt: new Date(2025, 0, 1),
     leftAt: null,
     position: '회장',

@@ -12,6 +12,7 @@ import {
 import {
   ConfirmOptions,
   ConfirmProvider,
+  useChoice,
   useConfirm,
 } from '@/components/organisms/sheet/ConfirmProvider';
 
@@ -231,5 +232,88 @@ describe('useConfirm', () => {
     ).toThrow('ConfirmProvider');
 
     errorSpy.mockRestore();
+  });
+});
+
+describe('useChoice', () => {
+  function ChoiceTrigger({
+    onResult,
+  }: {
+    onResult: (result: string | null) => void;
+  }) {
+    const choose = useChoice();
+    return (
+      <button
+        type="button"
+        onClick={() => choose({ title: '고르세요' }).then(onResult)}
+      >
+        열기
+      </button>
+    );
+  }
+
+  it('확인은 confirm, 취소는 cancel', async () => {
+    const onResult = jest.fn();
+    render(
+      <ConfirmProvider>
+        <ChoiceTrigger onResult={onResult} />
+      </ConfirmProvider>
+    );
+
+    await open();
+    await press('확인');
+    await waitUntilClosed();
+    await open();
+    await press('취소');
+
+    expect(onResult.mock.calls).toEqual([['confirm'], ['cancel']]);
+  });
+
+  it('ESC로 닫으면 null', async () => {
+    const onResult = jest.fn();
+    render(
+      <ConfirmProvider>
+        <ChoiceTrigger onResult={onResult} />
+      </ConfirmProvider>
+    );
+
+    await open();
+    await act(async () => {
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    });
+
+    expect(onResult).toHaveBeenCalledWith(null);
+  });
+
+  it('화면을 이동하거나 새 확인창이 덮으면 null', async () => {
+    const first = jest.fn();
+    const second = jest.fn();
+    function Double() {
+      const choose = useChoice();
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            choose({ title: '첫 번째' }).then(first);
+            choose({ title: '두 번째' }).then(second);
+          }}
+        >
+          두 번 열기
+        </button>
+      );
+    }
+    render(
+      <ConfirmProvider>
+        <Double />
+      </ConfirmProvider>
+    );
+
+    await open('두 번 열기');
+    expect(first).toHaveBeenCalledWith(null);
+
+    await act(async () => {
+      singletonRouter.events.emit('routeChangeStart', '/clubs/1/board');
+    });
+    expect(second).toHaveBeenCalledWith(null);
   });
 });

@@ -26,7 +26,7 @@ import {
 import { isBulkConfirmable } from '@/lib/membership-fee/paymentKind';
 import { withAuth } from '@/lib/withAuth';
 import { PaymentRecord } from '@/types/membership-fee.types';
-import { checkClubAdminPermission } from '@/utils/permissions';
+import { checkMembershipFeePermission } from '@/utils/permissions';
 
 const NO_RECORDS: PaymentRecord[] = [];
 const NO_SELECTION: string[] = [];
@@ -236,5 +236,5 @@ function UploadPage() {
 
 export default withAuth(UploadPage, {
   requireAuth: true,
-  checkPermission: checkClubAdminPermission,
+  checkPermission: checkMembershipFeePermission,
 });
