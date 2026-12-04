@@ -1,11 +1,10 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 
-import { APPROVED_STATUS } from '@/lib/clubAuth';
+import { authorizeClubPermission } from '@/lib/clubAuth';
 import { isMonthInLeave } from '@/lib/membership-fee/feeObligation';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/lib/session';
 import { memberLeaveSchema } from '@/schemas/membership-fee.schema';
-import { Role } from '@/types/enums';
 
 /** PATCH: 휴회 기간 수정 (관리자). `paymentsInRange`에 바뀐 기간 안의 납부를 함께 싣는다 */
 /** DELETE: 휴회 기간 삭제 (관리자) */
@@ -28,21 +27,13 @@ export default withAuth(async function handler(
     });
   }
 
-  const adminMember = await prisma.clubMember.findFirst({
-    where: {
-      clubId,
-      userId: req.user.id,
-      role: Role.ADMIN,
-      status: APPROVED_STATUS,
-    },
-  });
-
-  if (!adminMember) {
-    return res.status(403).json({
-      error: '권한이 없습니다',
-      status: 403,
-    });
-  }
+  const actor = await authorizeClubPermission(
+    res,
+    req.user.id,
+    clubId,
+    'MEMBERSHIP_FEE'
+  );
+  if (!actor) return;
 
   const targetMember = await prisma.clubMember.findUnique({
     where: { clubId_userId: { clubId, userId } },

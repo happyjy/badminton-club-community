@@ -30,6 +30,7 @@ interface State {
   records: Row[];
   matched: Row[];
   payments: Row[];
+  permissionLogs: Row[];
 }
 
 const RATES_2026 = [
@@ -66,6 +67,9 @@ function emptyState(): State {
         role: 'ADMIN',
         status: 'APPROVED',
         name: '관리자',
+        position: null,
+        positionOrder: null,
+        permissions: ['MEMBERSHIP_FEE'],
         feeObligationStartAt: new Date(2025, 0, 1),
         leftAt: null,
         feeExcluded: false,
@@ -80,6 +84,7 @@ function emptyState(): State {
     records: [],
     matched: [],
     payments: [],
+    permissionLogs: [],
   };
 }
 
@@ -96,6 +101,18 @@ function matchesCondition(value: unknown, condition: unknown): boolean {
   const cond = condition as Record<string, unknown>;
   if ('in' in cond && !(cond.in as unknown[]).includes(value)) return false;
   if ('not' in cond && matchesCondition(value, cond.not)) return false;
+  if (
+    'contains' in cond &&
+    !(typeof value === 'string' && value.includes(cond.contains as string))
+  ) {
+    return false;
+  }
+  if ('has' in cond && !(Array.isArray(value) && value.includes(cond.has))) {
+    return false;
+  }
+  if ('isEmpty' in cond && Array.isArray(value)) {
+    if ((value.length === 0) !== cond.isEmpty) return false;
+  }
   const comparable = value as Date | number;
   if ('gte' in cond && !(comparable >= (cond.gte as Date | number))) {
     return false;
@@ -176,24 +193,36 @@ function createFakeFeeDb() {
 
   const prisma = {
     clubMember: {
-      findFirst: async ({ where }: { where?: Where } = {}) =>
-        state.members.find((m) => matches(m, where)) ?? null,
+      // 실제 Prisma처럼 복사본을 돌려준다 (이후 update가 읽어 둔 값을 바꾸면 안 된다)
+      findFirst: async ({ where }: { where?: Where } = {}) => {
+        const member = state.members.find((m) => matches(m, where));
+        return member ? { ...member } : null;
+      },
       findUnique: async ({ where }: { where: Where }) => {
         // 복합 키(clubId_userId)는 풀어서 비교한다
         const flat = (where.clubId_userId as Where | undefined) ?? where;
-        return state.members.find((m) => matches(m, flat)) ?? null;
+        const member = state.members.find((m) => matches(m, flat));
+        return member ? { ...member } : null;
       },
       findMany: async ({
         where,
         orderBy,
-      }: { where?: Where; orderBy?: { name?: 'asc' | 'desc' } } = {}) => {
+        take,
+      }: {
+        where?: Where;
+        orderBy?: { name?: 'asc' | 'desc' };
+        take?: number;
+      } = {}) => {
         const found = state.members.filter((m) => matches(m, where));
-        return orderBy?.name
+        const sorted = orderBy?.name
           ? [...found].sort((a, b) =>
               String(a.name ?? '').localeCompare(String(b.name ?? ''), 'ko-KR')
             )
           : found;
+        return take === undefined ? sorted : sorted.slice(0, take);
       },
+      count: async ({ where }: { where?: Where } = {}) =>
+        state.members.filter((m) => matches(m, where)).length,
       update: async ({ where, data }: { where: Where; data: Row }) => {
         // 복합 키(clubId_userId)는 풀어서 비교한다
         const flat = (where.clubId_userId as Where | undefined) ?? where;
@@ -201,6 +230,42 @@ function createFakeFeeDb() {
         if (!member) throw new Error('없는 회원');
         Object.assign(member, data);
         return { ...member };
+      },
+    },
+    clubPermissionLog: {
+      createMany: async ({ data }: { data: Row[] }) => {
+        // 한 번에 만든 행끼리도 id는 서로 다르고 차례로 커진다 (SERIAL처럼)
+        const createdAt = new Date();
+        const lastId = state.permissionLogs.reduce(
+          (max, log) => Math.max(max, log.id as number),
+          0
+        );
+        const created = data.map((row, index) => ({
+          ...row,
+          id: lastId + index + 1,
+          createdAt,
+        }));
+        state.permissionLogs.push(...created);
+        return { count: created.length };
+      },
+      findMany: async ({
+        where,
+        take,
+      }: {
+        where?: Where;
+        orderBy?: { createdAt?: 'desc'; id?: 'desc' }[];
+        take?: number;
+      } = {}) => {
+        // 최신 순. createdAt이 같으면 나중에 쓴 것(id가 큰 것)이 앞이다
+        const found = state.permissionLogs
+          .filter((log) => matches(log, where))
+          .sort(
+            (a, b) =>
+              (b.createdAt as Date).getTime() -
+                (a.createdAt as Date).getTime() ||
+              (b.id as number) - (a.id as number)
+          );
+        return take === undefined ? found : found.slice(0, take);
       },
     },
     feeType: {
@@ -400,6 +465,9 @@ function createFakeFeeDb() {
         userId: member.id + 1000,
         role: 'MEMBER',
         status: 'APPROVED',
+        permissions: [],
+        position: null,
+        positionOrder: null,
         feeObligationStartAt: new Date(2025, 0, 1),
         leftAt: null,
         feeExcluded: false,

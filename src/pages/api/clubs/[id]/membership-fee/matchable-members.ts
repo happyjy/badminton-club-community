@@ -1,11 +1,10 @@
 import { Prisma } from '@prisma/client';
 import { NextApiRequest, NextApiResponse } from 'next';
 
-import { APPROVED_STATUS } from '@/lib/clubAuth';
+import { authorizeClubPermission } from '@/lib/clubAuth';
 import { matchableMembersWhere } from '@/lib/membership-fee/matchableMembers';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/lib/session';
-import { Role } from '@/types/enums';
 
 interface MatchableMember {
   id: number;
@@ -55,21 +54,13 @@ export default withAuth(async function handler(
     });
   }
 
-  const adminMember = await prisma.clubMember.findFirst({
-    where: {
-      userId: req.user.id,
-      clubId,
-      role: Role.ADMIN,
-      status: APPROVED_STATUS,
-    },
-  });
-
-  if (!adminMember) {
-    return res.status(403).json({
-      error: '권한이 없습니다',
-      status: 403,
-    });
-  }
+  const actor = await authorizeClubPermission(
+    res,
+    req.user.id,
+    clubId,
+    'MEMBERSHIP_FEE'
+  );
+  if (!actor) return;
 
   // 거래일 범위. from/to가 모두 있어야 시점 필터를 적용한다.
   // 둘 중 하나라도 없으면 status만으로 필터하고 leftAt/feeObligationStartAt 조건은 생략 (전체 보기 모드).

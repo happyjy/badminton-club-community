@@ -87,6 +87,31 @@ describe('fee-history — 누가 읽는가', () => {
     expect((await get(1001)).statusCode).toBe(200);
   });
 
+  it('영역이 없는 관리자는 다른 회원의 이력을 못 읽는다', async () => {
+    fakeDb.state.members[0].permissions = [];
+    expect((await get(1001)).statusCode).toBe(403);
+  });
+
+  it('관리자가 아닌 회비 정산 권한자는 다른 회원의 이력과 직접 쓴 사유를 읽는다', async () => {
+    fakeDb.addMember({
+      id: 5,
+      name: '마바사',
+      permissions: ['MEMBERSHIP_FEE'],
+    });
+    fakeDb.addManualPayment({
+      clubMemberId: 1,
+      year: 2026,
+      month: 3,
+      manualReason: '재무 표 기준 보정',
+    });
+    mockUserId = 1005;
+    const res = await get(1001, { year: '2026' });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.months[2].payments[0].manualReason).toBe(
+      '재무 표 기준 보정'
+    );
+  });
+
   it('임원은 탈퇴 회원도 읽는다', async () => {
     fakeDb.addMember({
       id: 3,

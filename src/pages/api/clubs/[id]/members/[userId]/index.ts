@@ -1,12 +1,12 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 
-import { ClubAuthError, requireClubAdmin } from '@/lib/clubAuth';
+import { ClubAuthError, requireClubAdminOrPermission } from '@/lib/clubAuth';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/lib/session';
 import { ClubMember } from '@/types';
 import { ApiResponse } from '@/types/common.types';
 
-// 회원 정보에는 전화번호·생년월일이 있어 본인과 클럽 임원만 조회할 수 있다.
+// 회원 정보에는 전화번호·생년월일이 있어 본인과 클럽 관리자·회비 정산 권한자만 조회할 수 있다.
 export default withAuth(async function handler(
   req: NextApiRequest & { user: { id: number } },
   res: NextApiResponse<ApiResponse<'clubMember', ClubMember>>
@@ -24,7 +24,11 @@ export default withAuth(async function handler(
   try {
     if (req.method === 'GET') {
       if (Number(userId) !== req.user.id) {
-        await requireClubAdmin(req.user.id, Number(clubId));
+        await requireClubAdminOrPermission(
+          req.user.id,
+          Number(clubId),
+          'MEMBERSHIP_FEE'
+        );
       }
 
       const clubMemberData = await prisma.clubMember.findUnique({

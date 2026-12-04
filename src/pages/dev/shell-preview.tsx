@@ -54,6 +54,7 @@ export default function ShellPreviewPage() {
     isMember: role !== 'guest',
     isAdmin: role === 'admin',
     tournamentMenuEnabled: true,
+    permissions: role === 'admin' ? ['MEMBERSHIP_FEE', 'PERMISSION_ADMIN'] : [],
   });
   const isAdminScreen = path.startsWith('/clubs/1/members');
   const link = (next: { as?: Role; path?: string }) =>

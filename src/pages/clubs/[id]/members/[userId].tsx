@@ -28,7 +28,7 @@ import { MEMBER_FEE_HISTORY_KEY } from '@/hooks/membership-fee/useMemberFeeHisto
 
 import { withAuth } from '@/lib/withAuth';
 import type { ManualPaymentItem } from '@/types/membership-fee.types';
-import { checkClubAdminPermission } from '@/utils/permissions';
+import { checkMembershipFeePermission } from '@/utils/permissions';
 
 /** 서버가 알려 준 실패 사유. 없으면 null */
 const serverError = (err: unknown) =>
@@ -55,7 +55,6 @@ function MemberDetailPage() {
   const [feeStartInput, setFeeStartInput] = useState('');
   const [leftAtInput, setLeftAtInput] = useState('');
   const [feeEndInput, setFeeEndInput] = useState('');
-  const [positionInput, setPositionInput] = useState('');
   const [positionOrderInput, setPositionOrderInput] = useState('');
   const [manualPayments, setManualPayments] = useState<ManualPaymentItem[]>([]);
 
@@ -121,7 +120,6 @@ function MemberDetailPage() {
           setFeeEndInput(
             data.leftAt ? new Date(data.leftAt).toISOString().slice(0, 7) : ''
           );
-          setPositionInput(data.position ?? '');
           setPositionOrderInput(
             data.positionOrder != null ? String(data.positionOrder) : ''
           );
@@ -305,7 +303,7 @@ function MemberDetailPage() {
     }
   };
 
-  const onSavePosition = async () => {
+  const onSavePositionOrder = async () => {
     if (
       !clubId ||
       !userId ||
@@ -315,18 +313,12 @@ function MemberDetailPage() {
       return;
     setSaving(true);
     try {
-      const position = positionInput.trim();
       await axios.patch(
         `/api/clubs/${clubId}/members/${userId}/fee-obligation`,
-        {
-          position: position || null,
-          // 직책을 지우면 순서도 함께 지운다
-          positionOrder: position ? positionOrderInput || null : null,
-        }
+        { positionOrder: positionOrderInput || null }
       );
       invalidateFeeViews();
-      toast.success('직책이 저장되었습니다.');
-      if (!position) setPositionOrderInput('');
+      toast.success('정렬 순서가 저장되었습니다.');
     } catch (err: unknown) {
       const msg =
         err && typeof err === 'object' && 'response' in err
@@ -525,11 +517,9 @@ function MemberDetailPage() {
           onSaveLeftInfo={onSaveLeftInfo}
           onSubmitLeave={onSubmitLeave}
           onDeleteLeave={onDeleteLeave}
-          positionInput={positionInput}
-          onChangePosition={setPositionInput}
           positionOrderInput={positionOrderInput}
           onChangePositionOrder={setPositionOrderInput}
-          onSavePosition={onSavePosition}
+          onSavePositionOrder={onSavePositionOrder}
           orphanPayments={orphanPayments}
           onShiftPayments={() => shiftPayments(orphanPayments)}
           onToggleFeeExcluded={onToggleFeeExcluded}
@@ -558,5 +548,5 @@ function MemberDetailPage() {
 
 export default withAuth(MemberDetailPage, {
   requireAuth: true,
-  checkPermission: checkClubAdminPermission,
+  checkPermission: checkMembershipFeePermission,
 });

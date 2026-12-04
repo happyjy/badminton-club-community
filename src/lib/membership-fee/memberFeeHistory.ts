@@ -89,13 +89,13 @@ const PRESET_REASONS: readonly string[] = MANUAL_PAYMENT_REASONS.filter(
 
 /**
  * 직접 추가한 납부의 사유를 누구에게 보일지.
- * 임원이 직접 쓴 글은 임원끼리 보려고 쓴 것이라 회원에게는 보이지 않는다.
+ * 회비 정산 권한자가 직접 쓴 글은 권한자끼리 보려고 쓴 것이라 회원에게는 보이지 않는다.
  */
 export function visibleManualReason(
   reason: string | null,
-  isAdmin: boolean
+  canSeeOfficerNote: boolean
 ): string | null {
   if (reason == null) return null;
-  if (isAdmin) return reason;
+  if (canSeeOfficerNote) return reason;
   return PRESET_REASONS.includes(reason) ? reason : null;
 }

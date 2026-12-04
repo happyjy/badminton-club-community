@@ -24,7 +24,7 @@ import {
 
 import { withAuth } from '@/lib/withAuth';
 import { FeeType } from '@/types/membership-fee.types';
-import { checkClubAdminPermission } from '@/utils/permissions';
+import { checkMembershipFeePermission } from '@/utils/permissions';
 
 const rateSummary = (feeType: FeeType) =>
   (feeType.rates?.length ?? 0) > 0
@@ -171,5 +171,5 @@ function FeeTypesSettingsPage() {
 
 export default withAuth(FeeTypesSettingsPage, {
   requireAuth: true,
-  checkPermission: checkClubAdminPermission,
+  checkPermission: checkMembershipFeePermission,
 });
