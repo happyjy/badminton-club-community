@@ -114,6 +114,9 @@ export function LeaveRequestsView({
   };
 
   const openRequest = (id: number) => {
+    // 열어 둔 신청이 목록에서 사라져 close()를 거치지 않았더라도 앞 신청의 입력이 따라오지 않게 한다.
+    setRejecting(false);
+    setReason('');
     setOpenId(id);
     setIsOpen(true);
   };
@@ -247,7 +250,7 @@ export function LeaveRequestsView({
               )}
             </dl>
 
-            {open.paidCount > 0 && (
+            {open.status === 'PENDING' && open.paidCount > 0 && (
               <p className="text-footnote text-secondary">
                 {`이 기간에 낸 회비 ${open.paidCount}건 (승인하면 다음 의무월로 넘김)`}
               </p>

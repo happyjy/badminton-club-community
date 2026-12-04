@@ -305,6 +305,48 @@ describe('LeaveRequestsView 상세 시트', () => {
     expect(sheet().queryByText('거절 사유')).toBeNull();
   });
 
+  it('열려 있던 신청이 목록에서 사라진 뒤 다른 신청을 열면 거절 입력이 비어 있다', async () => {
+    const a = request({ id: 5, memberName: '회원 A' });
+    const b = request({ id: 6, memberName: '회원 B' });
+    const props: Props = {
+      status: 'pending',
+      onChangeStatus: jest.fn(),
+      requests: [a, b],
+      isLoading: false,
+      onApprove: jest.fn(async () => true) as Props['onApprove'],
+      onReject: jest.fn(async () => true) as Props['onReject'],
+      busy: false,
+    };
+    const { rerender } = render(<LeaveRequestsView {...props} />);
+    await openRow('회원 A');
+    await click(sheet().getByRole('button', { name: '거절' }));
+    fireEvent.change(sheet().getByLabelText(/^거절 사유/), {
+      target: { value: 'A의 거절 사유' },
+    });
+    // 다른 임원이 처리해 A가 목록에서 빠진다
+    rerender(<LeaveRequestsView {...props} requests={[b]} />);
+    await settle();
+    await openRow('회원 B');
+    expect(sheet().queryByLabelText(/^거절 사유/)).toBeNull();
+    expect(sheet().getByRole('button', { name: '승인' })).toBeTruthy();
+    await click(sheet().getByRole('button', { name: '거절' }));
+    expect(
+      (sheet().getByLabelText(/^거절 사유/) as HTMLTextAreaElement).value
+    ).toBe('');
+  });
+
+  it.each(['APPROVED', 'REJECTED', 'CANCELED'] as const)(
+    '%s 신청에는 "이 기간에 낸 회비" 안내를 보이지 않는다',
+    async (status) => {
+      render_({
+        status: 'decided',
+        requests: [request({ status, paidCount: 2 })],
+      });
+      await openRow();
+      expect(sheet().queryByText(/이 기간에 낸 회비/)).toBeNull();
+    }
+  );
+
   it('승인된 신청에는 거절 사유 줄이 없다', async () => {
     render_({
       status: 'decided',
