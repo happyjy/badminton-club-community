@@ -39,7 +39,7 @@
 - Modify: `prisma/schema/memberLeave.prisma` (enum·model 추가, `MemberLeave`에 역관계)
 - Modify: `prisma/schema/club.prisma` (`ClubMember` 역관계 두 개)
 - Modify: `prisma/schema/clubCustomSetting.prisma` (칸 두 개)
-- Create: `prisma/migrations/20261129120000_leave_request_and_fee_account/migration.sql`
+- Create: `prisma/migrations/20261204120000_leave_request_and_fee_account/migration.sql`
 - Generated: `prisma/schema.prisma` (`npm run build:schema`가 만든다 — 직접 고치지 않는다)
 
 **Interfaces:**
@@ -423,8 +423,8 @@ expect(leaveRequestBlockReason({ ...base, start: ym(2026, 3), end: ym(2026, 4) }
 
 ### Task 11: 운영 DB에 마이그레이션 적용 (사용자 승인 필요 — 여기서 멈춤)
 
-- [ ] **Step 1: 멈추고 사용자에게 확인받는다** — 적용할 SQL(`prisma/migrations/20261129120000_leave_request_and_fee_account/migration.sql`), 영향(새 표 하나, `ClubCustomSettings`에 기본값 있는 칸 둘 — 기존 행 영향 없음), 백업 상태 확인을 안내한다. 승인 없이는 다음 단계로 가지 않는다.
+- [ ] **Step 1: 멈추고 사용자에게 확인받는다** — 적용할 SQL(`prisma/migrations/20261204120000_leave_request_and_fee_account/migration.sql`), 영향(새 표 하나, `ClubCustomSettings`에 기본값 있는 칸 둘 — 기존 행 영향 없음), 백업 상태 확인을 안내한다. 승인 없이는 다음 단계로 가지 않는다.
 - [ ] **Step 2: 적용 전 diff 재확인** — `npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --script`가 Task 1의 SQL과 같다.
-- [ ] **Step 3: 적용(승인 뒤)** — `npx prisma db execute --file prisma/migrations/20261129120000_leave_request_and_fee_account/migration.sql --schema prisma/schema.prisma` → `npx prisma migrate resolve --applied 20261129120000_leave_request_and_fee_account`
+- [ ] **Step 3: 적용(승인 뒤)** — `npx prisma db execute --file prisma/migrations/20261204120000_leave_request_and_fee_account/migration.sql --schema prisma/schema.prisma` → `npx prisma migrate resolve --applied 20261204120000_leave_request_and_fee_account`
 - [ ] **Step 4: 확인** — 같은 diff 명령 → `-- This is an empty migration.`
 - [ ] **Step 5: 클럽 설정에 회비 계좌 넣기 안내** — 계좌 값은 사용자가 화면에서 넣는다(코드·문서에 실제 계좌를 쓰지 않는다).
