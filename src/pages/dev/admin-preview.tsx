@@ -18,6 +18,7 @@ import {
   DashboardMemberFilter,
   FeeDashboardView,
 } from '@/components/organisms/membership-fee/FeeDashboardView';
+import { LeaveRequestsView } from '@/components/organisms/membership-fee/LeaveRequestsView';
 import { ManualPaymentSection } from '@/components/organisms/membership-fee/ManualPaymentSection';
 import {
   MemberFeeDetailView,
@@ -46,6 +47,7 @@ import type { CellStatus } from '@/lib/membership-fee/memberYearStatus';
 import type { ClubMemberWithUser } from '@/pages/clubs/[id]/members';
 import { Status } from '@/types/enums';
 import { GuestPostForList } from '@/types/guest.types';
+import type { AdminLeaveRequestItem } from '@/types/leave-request.types';
 import type {
   FeeExemption,
   MemberPaymentStatus,
@@ -69,6 +71,7 @@ const SCREENS = [
   { value: 'table', label: '표 부품' },
   { value: 'fee-process', label: '입금 내역 처리' },
   { value: 'fee-dashboard', label: '회비 대시보드' },
+  { value: 'fee-leave-requests', label: '휴회 신청' },
   { value: 'fee-member', label: '회원 상세 (회비)' },
   { value: 'fee-exemption', label: '회비 면제 시트' },
   { value: 'member-status-month', label: '탈퇴·재가입 달' },
@@ -582,7 +585,7 @@ function FeeDashboardPreview() {
             latestTransactionDate: '2026-09-19T21:30:00.000Z',
             pendingWork: { unconfirmed: 12, unmatched: 3, needsReview: 5 },
           },
-          pendingLeaveRequests: 0,
+          pendingLeaveRequests: 2,
           summary: {
             totalMembers: DASHBOARD_MEMBERS.length,
             exemptMembers: 2,
@@ -598,6 +601,108 @@ function FeeDashboardPreview() {
             })),
           },
         }}
+      />
+    </>
+  );
+}
+
+const PREVIEW_LEAVE_REQUESTS: AdminLeaveRequestItem[] = [
+  {
+    id: 1,
+    userId: 1,
+    memberName: '회원 A',
+    startYear: 2026,
+    startMonth: 12,
+    endYear: 2027,
+    endMonth: 1,
+    months: 2,
+    reason: '개인 사정',
+    status: 'PENDING',
+    createdAt: '2026-11-29T03:00:00.000Z',
+    decidedAt: null,
+    rejectReason: null,
+    paidCount: 1,
+    decidedByName: null,
+  },
+  {
+    id: 2,
+    userId: 2,
+    memberName: '회원 B',
+    startYear: 2027,
+    startMonth: 2,
+    endYear: 2027,
+    endMonth: 2,
+    months: 1,
+    reason: '출산 휴가로 한 달 쉬려고 해요',
+    status: 'PENDING',
+    createdAt: '2026-11-30T03:00:00.000Z',
+    decidedAt: null,
+    rejectReason: null,
+    paidCount: 0,
+    decidedByName: null,
+  },
+  {
+    id: 3,
+    userId: 3,
+    memberName: '회원 C',
+    startYear: 2026,
+    startMonth: 11,
+    endYear: 2026,
+    endMonth: 12,
+    months: 2,
+    reason: '부상',
+    status: 'APPROVED',
+    createdAt: '2026-11-20T03:00:00.000Z',
+    decidedAt: '2026-11-21T03:00:00.000Z',
+    rejectReason: null,
+    paidCount: 0,
+    decidedByName: '임원 가',
+  },
+  {
+    id: 4,
+    userId: 4,
+    memberName: '회원 D',
+    startYear: 2026,
+    startMonth: 12,
+    endYear: 2027,
+    endMonth: 2,
+    months: 3,
+    reason: '해외 출장',
+    status: 'REJECTED',
+    createdAt: '2026-11-18T03:00:00.000Z',
+    decidedAt: '2026-11-19T03:00:00.000Z',
+    rejectReason: '최대 개월 수를 넘어요. 두 번에 나눠 신청해 주세요',
+    paidCount: 0,
+    decidedByName: '임원 가',
+  },
+];
+
+/** 휴회 신청: 대기 2건·처리됨 2건. 승인·거절은 서버에 보내지 않고 알림만 보인다 */
+function FeeLeaveRequestsPreview() {
+  const [status, setStatus] = useState<'pending' | 'decided'>('pending');
+  const requests = PREVIEW_LEAVE_REQUESTS.filter((request) =>
+    status === 'pending'
+      ? request.status === 'PENDING'
+      : request.status !== 'PENDING'
+  );
+
+  return (
+    <>
+      <PageHeader title="휴회 신청" backHref="/clubs/1/membership-fee" />
+      <LeaveRequestsView
+        status={status}
+        onChangeStatus={setStatus}
+        requests={requests}
+        isLoading={false}
+        onApprove={async () => {
+          toast.success('승인했어요 · 낸 회비 1건을 2027년 2월로 넘겼어요');
+          return true;
+        }}
+        onReject={async () => {
+          toast.success('거절했어요');
+          return true;
+        }}
+        busy={false}
       />
     </>
   );
@@ -1023,6 +1128,8 @@ export default function AdminPreviewPage() {
         <FeeProcessPreview />
       ) : screen === 'fee-dashboard' ? (
         <FeeDashboardPreview />
+      ) : screen === 'fee-leave-requests' ? (
+        <FeeLeaveRequestsPreview />
       ) : screen === 'fee-member' ? (
         <MemberFeePreview />
       ) : screen === 'fee-exemption' ? (

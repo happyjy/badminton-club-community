@@ -1,6 +1,7 @@
 import Link from 'next/link';
 
 import {
+  CalendarMinus,
   Clock,
   Download,
   FileText,
@@ -61,6 +62,7 @@ const SHORTCUTS: Array<{ path: string; label: string; icon: LucideIcon }> = [
   { path: 'process', label: '입금 내역 처리', icon: FileText },
   { path: 'report', label: '리포트', icon: FileText },
   { path: 'batches', label: '업로드 이력', icon: Clock },
+  { path: 'leave-requests', label: '휴회 신청', icon: CalendarMinus },
 ];
 
 const VIEW_OPTIONS: Array<{ value: DashboardMemberFilter; label: string }> = [
@@ -90,6 +92,7 @@ export function FeeDashboardView({
   isExportingImage,
 }: FeeDashboardViewProps) {
   const base = `/clubs/${clubId}/membership-fee`;
+  const pendingLeaveRequests = dashboard?.pendingLeaveRequests ?? 0;
 
   const tableMembers = !dashboard
     ? []
@@ -119,6 +122,15 @@ export function FeeDashboardView({
           latestUpload={dashboard.latestUpload}
           clubId={clubId}
         />
+      )}
+
+      {pendingLeaveRequests > 0 && (
+        <ListGroup>
+          <ListRow
+            title={`대기 중인 휴회 신청 ${pendingLeaveRequests}건`}
+            href={`${base}/leave-requests`}
+          />
+        </ListGroup>
       )}
 
       <div className="grid gap-3 lg:grid-cols-2">
