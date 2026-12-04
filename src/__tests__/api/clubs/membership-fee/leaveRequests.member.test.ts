@@ -287,6 +287,50 @@ describe('휴회 신청 POST — 겹침 검사는 내 자료만 본다', () => {
   });
 });
 
+/** 5.2의 기간 규칙 중 순수 함수 밖에서 회원 자료(회비 대상 여부·회비 시작일)를 읽어 넘기는 세 가지 */
+const memberRuleCases: {
+  name: string;
+  setup: () => void;
+  start: string;
+  end: string;
+  error: string;
+}[] = [
+  {
+    name: '회비 대상이 아닌 회원',
+    setup: () => {
+      fakeDb.state.members.find((m) => m.id === 1)!.feeExcluded = true;
+    },
+    start: '2026-12',
+    end: '2026-12',
+    error: '회비 대상이 아닌 회원입니다',
+  },
+  {
+    name: '회비를 내기 시작한 달보다 앞선 시작 달',
+    setup: () => undefined,
+    start: '2025-12',
+    end: '2025-12',
+    error: '회비를 내기 시작한 달보다 앞선 달은 신청할 수 없습니다',
+  },
+  {
+    name: '끝나는 달이 시작하는 달보다 빠른 기간',
+    setup: () => undefined,
+    start: '2027-01',
+    end: '2026-12',
+    error: '끝나는 달이 시작하는 달보다 빠릅니다',
+  },
+];
+
+describe('휴회 신청 POST — 기간 규칙을 API에서 확인', () => {
+  it.each(memberRuleCases)('$name은 400', async (c) => {
+    c.setup();
+    const res = await post({ start: c.start, end: c.end, reason: '출장' });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toBe(c.error);
+    expect(fakeDb.state.leaveRequests).toHaveLength(0);
+    expect(mockNotify).not.toHaveBeenCalled();
+  });
+});
+
 describe('휴회 신청 POST — 회원 행 잠금', () => {
   it('규칙을 읽기 전에 내 ClubMember 행을 FOR UPDATE로 잠근다', async () => {
     const lock = jest.spyOn(fakeDb.prisma, '$queryRaw');
@@ -352,6 +396,20 @@ describe('휴회 신청 미리보기 GET', () => {
     expect(res.body.data.error).toBe(
       '한 번에 최대 2개월까지 신청할 수 있습니다'
     );
+  });
+
+  it.each(memberRuleCases)('$name는 200이고 error에 사유가 있다', async (c) => {
+    c.setup();
+    const res = await preview({ start: c.start, end: c.end });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.error).toBe(c.error);
+  });
+
+  it('내 휴회와 겹치면 error에 사유가 있다', async () => {
+    fakeDb.addLeave(1, { year: 2026, month: 12 });
+    const res = await preview({ start: '2026-12', end: '2026-12' });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.error).toBe('이미 휴회 중이거나 신청한 달과 겹칩니다');
   });
 
   it('연월 형식 오류는 400', async () => {
