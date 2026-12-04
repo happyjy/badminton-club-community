@@ -1,5 +1,7 @@
 -- 휴회 신청(LeaveRequest)과 클럽 설정의 회비 계좌·휴회 최대 개월 수
 
+BEGIN;
+
 -- CreateEnum
 CREATE TYPE "LeaveRequestStatus" AS ENUM ('PENDING', 'APPROVED', 'REJECTED', 'CANCELED');
 
@@ -40,3 +42,5 @@ ALTER TABLE "LeaveRequest" ADD CONSTRAINT "LeaveRequest_decidedById_fkey" FOREIG
 
 -- AddForeignKey
 ALTER TABLE "LeaveRequest" ADD CONSTRAINT "LeaveRequest_memberLeaveId_fkey" FOREIGN KEY ("memberLeaveId") REFERENCES "MemberLeave"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+COMMIT;
