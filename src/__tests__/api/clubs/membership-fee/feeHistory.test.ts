@@ -436,3 +436,31 @@ describe('fee-history — 요약과 연도', () => {
     });
   });
 });
+
+describe('fee-history — 회비 계좌', () => {
+  it('클럽에 계좌가 저장돼 있으면 싣는다', async () => {
+    fakeDb.setCustomSettings({ clubId: 1, feeBankAccount: '카카오뱅크 0000' });
+    const { body } = await get(1001);
+    expect(body.data.feeBankAccount).toBe('카카오뱅크 0000');
+  });
+
+  it('설정 행이 없거나 계좌가 비어 있으면 null', async () => {
+    expect((await get(1001)).body.data.feeBankAccount).toBeNull();
+
+    fakeDb.setCustomSettings({ clubId: 1 });
+    expect((await get(1001)).body.data.feeBankAccount).toBeNull();
+  });
+
+  it('회비 대상 아님 회원에게도 싣는다', async () => {
+    fakeDb.setCustomSettings({ clubId: 1, feeBankAccount: '카카오뱅크 0000' });
+    fakeDb.state.members.find((m) => m.id === 1)!.feeExcluded = true;
+    const { body } = await get(1001);
+    expect(body.data.feeBankAccount).toBe('카카오뱅크 0000');
+  });
+
+  it('임원이 다른 회원의 이력을 읽어도 같은 계좌', async () => {
+    fakeDb.setCustomSettings({ clubId: 1, feeBankAccount: '카카오뱅크 0000' });
+    const { body } = await get(1001);
+    expect(body.data.feeBankAccount).toBe('카카오뱅크 0000');
+  });
+});

@@ -102,4 +102,5 @@ export const PREVIEW_FEE_HISTORY: MemberFeeHistory = {
       reason: '병가',
     },
   ],
+  feeBankAccount: null,
 };

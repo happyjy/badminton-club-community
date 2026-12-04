@@ -10,6 +10,7 @@ import { ListRow } from '@/components/molecules/list/ListRow';
 import { OptionPicker } from '@/components/molecules/OptionPicker';
 import ClubHomeSettingsForm from '@/components/organisms/forms/ClubHomeSettingsForm';
 import EmailSettingsForm from '@/components/organisms/forms/EmailSettingsForm';
+import FeeSettingsForm from '@/components/organisms/forms/FeeSettingsForm';
 import GuestPageSettingsForm from '@/components/organisms/forms/GuestPageSettingsForm';
 import MenuSettingsForm from '@/components/organisms/forms/MenuSettingsForm';
 import ParkingSettingsForm from '@/components/organisms/forms/ParkingSettingsForm';
@@ -71,6 +72,12 @@ const customSettings: CustomSetting[] = [
     name: '주차 신청',
     title: '주차 신청 설정',
     description: '주차 신청 기능 사용 여부와 기본 주차 대수를 설정합니다.',
+  },
+  {
+    id: 'fee',
+    name: '회비',
+    title: '회비 설정',
+    description: '회비 계좌와 휴회 신청 최대 개월 수를 정합니다.',
   },
   {
     id: 'menu',
@@ -271,6 +278,8 @@ function CustomSettingPage() {
             }}
           />
         );
+      case 'fee':
+        return <FeeSettingsForm clubId={clubId as string} />;
       case 'menu':
         return <MenuSettingsForm clubId={clubId as string} />;
       default:

@@ -16,6 +16,7 @@ jest.mock('@/lib/session', () => ({
 import { prisma } from '@/lib/prisma';
 import { getAuthUser } from '@/lib/session';
 import emailHandler from '@/pages/api/clubs/[id]/custom/email';
+import feeHandler from '@/pages/api/clubs/[id]/custom/fee';
 import guestPageHandler from '@/pages/api/clubs/[id]/custom/guest-page';
 import homeHandler from '@/pages/api/clubs/[id]/custom/home';
 import menuHandler from '@/pages/api/clubs/[id]/custom/menu';
@@ -85,6 +86,12 @@ const WRITE_CASES: Array<[string, Handler, string, unknown]> = [
   ['email', emailHandler, 'PUT', { emailRecipients: 'a@b.com' }],
   ['sms', smsHandler, 'PUT', { smsRecipients: '010-0000-0000' }],
   ['menu', menuHandler, 'PUT', { tournamentMenuEnabled: false }],
+  [
+    'fee',
+    feeHandler,
+    'PUT',
+    { feeBankAccount: '카카오뱅크 0000', leaveRequestMaxMonths: 3 },
+  ],
 ];
 
 describe('커스텀 설정 API 권한', () => {
@@ -139,6 +146,7 @@ describe('커스텀 설정 API 권한', () => {
   describe.each([
     ['email', emailHandler],
     ['sms', smsHandler],
+    ['fee', feeHandler],
   ] as Array<[string, Handler]>)('%s 조회', (_name, handler) => {
     it('로그인하지 않으면 401', async () => {
       mockGetAuthUser.mockResolvedValue(null);

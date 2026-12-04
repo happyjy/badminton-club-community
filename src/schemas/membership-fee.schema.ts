@@ -328,3 +328,29 @@ export const paymentShiftSchema = z.object({
 });
 
 export type PaymentShiftSchema = z.infer<typeof paymentShiftSchema>;
+
+// 클럽 설정 "회비" — 회비 계좌와 휴회 신청 최대 개월 수
+const LEAVE_MAX_MONTHS_MESSAGE = '휴회 최대 개월 수는 1~12 사이로 정해주세요';
+
+export const feeSettingsSchema = z.object({
+  // 앞뒤 공백을 자르고, 비면 null(입금 안내를 보이지 않음)
+  feeBankAccount: z
+    .string({
+      required_error: '계좌를 확인해주세요',
+      invalid_type_error: '계좌를 확인해주세요',
+    })
+    .nullable()
+    .transform((value) => value?.trim() || null)
+    .refine((value) => value === null || value.length <= 100, {
+      message: '계좌는 100자까지 쓸 수 있습니다',
+    }),
+  leaveRequestMaxMonths: z
+    .number({
+      required_error: LEAVE_MAX_MONTHS_MESSAGE,
+      invalid_type_error: LEAVE_MAX_MONTHS_MESSAGE,
+    })
+    .int(LEAVE_MAX_MONTHS_MESSAGE)
+    .min(1, LEAVE_MAX_MONTHS_MESSAGE)
+    .max(12, LEAVE_MAX_MONTHS_MESSAGE),
+});
+export type FeeSettingsSchema = z.infer<typeof feeSettingsSchema>;

@@ -78,6 +78,7 @@ const history = (over: Partial<MemberFeeHistory> = {}): MemberFeeHistory => ({
       reason: '병가',
     },
   ],
+  feeBankAccount: null,
   ...over,
 });
 
