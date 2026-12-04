@@ -11,7 +11,12 @@ import {
   GuestApplicationItem,
   GuestApplicationList,
 } from '@/components/organisms/guest/GuestApplicationList';
+import {
+  LeaveRequestSheet,
+  LeaveRequestValue,
+} from '@/components/organisms/membership-fee/LeaveRequestSheet';
 import { MemberFeeHistoryView } from '@/components/organisms/membership-fee/MemberFeeHistoryView';
+import { MyLeaveView } from '@/components/organisms/membership-fee/MyLeaveView';
 import { PREVIEW_FEE_HISTORY } from '@/components/organisms/membership-fee/previewFeeHistory';
 import { GuestApplicationModal } from '@/components/organisms/modal/join';
 import { PageHeader } from '@/components/organisms/PageHeader';
@@ -25,6 +30,7 @@ import { HELPER_LIMIT } from '@/hooks/useHelperIcons';
 import { getNavItems } from '@/constants/navItems';
 import { Guest, User, Workout, WorkoutParticipant } from '@/types';
 import { PostWithRelations } from '@/types/board.types';
+import type { LeaveRequestItem } from '@/types/leave-request.types';
 import { SortOption } from '@/types/participantSort';
 
 import type { GetServerSideProps } from 'next';
@@ -38,6 +44,71 @@ export const getServerSideProps: GetServerSideProps = async () => {
 };
 
 type Screen = 'attendance' | 'workout' | 'guest' | 'board' | 'my-fee';
+
+// 내 회비 미리보기의 가짜 휴회 신청 (신청 중 1건, 거절 1건)
+const PREVIEW_LEAVE_REQUESTS: LeaveRequestItem[] = [
+  {
+    id: 5,
+    startYear: 2026,
+    startMonth: 12,
+    endYear: 2027,
+    endMonth: 1,
+    months: 2,
+    reason: '개인 사정',
+    status: 'PENDING',
+    createdAt: '2026-11-28T01:00:00.000Z',
+    decidedAt: null,
+    rejectReason: null,
+  },
+  {
+    id: 4,
+    startYear: 2026,
+    startMonth: 6,
+    endYear: 2026,
+    endMonth: 6,
+    months: 1,
+    reason: '출산',
+    status: 'REJECTED',
+    createdAt: '2026-05-20T01:00:00.000Z',
+    decidedAt: '2026-05-30T01:00:00.000Z',
+    rejectReason: '이미 휴회로 등록된 달이 있어요',
+  },
+];
+
+/** 내 회비의 휴회 묶음과 신청 시트. 서버에 보내지 않고 칸만 채워 본다 */
+function PreviewMyLeave() {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState<LeaveRequestValue>({
+    start: '',
+    end: '',
+    reason: '',
+  });
+  const filled = value.start !== '' && value.end !== '';
+
+  return (
+    <>
+      <MyLeaveView
+        year={PREVIEW_FEE_HISTORY.year}
+        leaves={PREVIEW_FEE_HISTORY.leaves}
+        requests={PREVIEW_LEAVE_REQUESTS}
+        maxMonths={2}
+        canRequest
+        onOpenRequest={() => setOpen(true)}
+        onSelectPending={() => {}}
+      />
+      <LeaveRequestSheet
+        open={open}
+        onClose={() => setOpen(false)}
+        maxMonths={2}
+        preview={filled ? { months: 2, paidCount: 1, error: null } : undefined}
+        value={value}
+        onChange={setValue}
+        onSubmit={() => setOpen(false)}
+        submitting={false}
+      />
+    </>
+  );
+}
 
 const ME = { id: 7, nickname: '나' } as User;
 const NAMES = [
@@ -472,6 +543,8 @@ export default function ScreenPreviewPage() {
             history={PREVIEW_FEE_HISTORY}
             onChangeYear={() => {}}
             showLeaves
+            showDepositGuide
+            leavesSlot={<PreviewMyLeave />}
           />
         </>
       ) : (

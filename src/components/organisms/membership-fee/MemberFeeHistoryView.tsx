@@ -1,3 +1,8 @@
+import { ReactNode } from 'react';
+
+import { toast } from 'react-hot-toast';
+
+import { Button } from '@/components/atoms/buttons/Button';
 import { StatusChip } from '@/components/atoms/StatusChip';
 import { EmptyState } from '@/components/molecules/EmptyState';
 import { ListGroup } from '@/components/molecules/list/ListGroup';
@@ -25,6 +30,10 @@ interface MemberFeeHistoryViewProps {
   onChangeYear: (year: number) => void;
   /** 휴회 묶음을 그릴지. 회원 상세는 자기 휴회 섹션이 있어 그리지 않는다 */
   showLeaves: boolean;
+  /** 계좌가 있고 회비 대상이면 요약 아래에 "입금 안내"를 그린다 (내 회비) */
+  showDepositGuide?: boolean;
+  /** 주면 기본 휴회 묶음 대신 이것을 그린다. 회비 대상 아님 안내 아래에도 그린다 */
+  leavesSlot?: ReactNode;
 }
 
 const won = (amount: number) => `${amount.toLocaleString('ko-KR')}원`;
@@ -62,6 +71,16 @@ function leaveLabel(leave: FeeHistoryLeave) {
   return leave.reason ? `${range} · ${leave.reason}` : range;
 }
 
+/** 계좌를 클립보드에 복사하고 알린다. 못 쓰는 환경이면 실패를 알린다 */
+async function copyAccount(account: string) {
+  try {
+    await navigator.clipboard.writeText(account);
+    toast.success('계좌를 복사했어요');
+  } catch {
+    toast.error('계좌를 복사하지 못했어요');
+  }
+}
+
 /**
  * 회원 한 명의 한 해 납부 이력. 내 회비(회원)와 회원 상세(임원)가 같이 쓴다.
  * 칸 상태는 대시보드와 같은 계산(memberYearStatus)에서 온다.
@@ -70,15 +89,22 @@ export function MemberFeeHistoryView({
   history,
   onChangeYear,
   showLeaves,
+  showDepositGuide = false,
+  leavesSlot,
 }: MemberFeeHistoryViewProps) {
   if (history.member.feeExcluded) {
     return (
-      <EmptyState
-        title="회비 대상이 아니에요"
-        className="rounded-md bg-surface"
-      />
+      <div className="space-y-6">
+        <EmptyState
+          title="회비 대상이 아니에요"
+          className="rounded-md bg-surface"
+        />
+        {leavesSlot}
+      </div>
     );
   }
+
+  const account = showDepositGuide ? history.feeBankAccount : null;
 
   const monthlyFee = formatMonthlyFee(history.summary.monthlyFee);
   const months = visibleMonths(history.months);
@@ -105,6 +131,39 @@ export function MemberFeeHistoryView({
         <ListRow title={formatUnpaidSummary(history.year, history.summary)} />
         {monthlyFee && <ListRow title="월 회비" subtitle={monthlyFee} />}
       </ListGroup>
+
+      {account && (
+        <ListGroup
+          label="입금 안내"
+          footer={
+            <>
+              <span className="block">입금자명은 본인 실명으로 해 주세요.</span>
+              <span className="block">
+                다른 사람 이름으로 냈다면 재무님께 알려 주세요.
+              </span>
+            </>
+          }
+        >
+          <ListRow
+            // 계좌는 잘리면 안 되므로 줄 제목의 말줄임을 풀고 줄바꿈을 허용한다
+            title={
+              <span className="block whitespace-normal break-keep [overflow-wrap:anywhere]">
+                {account}
+              </span>
+            }
+            trailing={
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => void copyAccount(account)}
+              >
+                복사
+              </Button>
+            }
+          />
+        </ListGroup>
+      )}
 
       {history.pendingDeposits.length > 0 && (
         <ListGroup label="확인 중인 입금">
@@ -158,16 +217,19 @@ export function MemberFeeHistoryView({
         })}
       </ListGroup>
 
-      {showLeaves && history.leaves.length > 0 && (
-        <ListGroup label="휴회">
-          {history.leaves.map((leave) => (
-            <ListRow
-              key={`${leave.startYear}-${leave.startMonth}`}
-              title={leaveLabel(leave)}
-            />
-          ))}
-        </ListGroup>
-      )}
+      {leavesSlot !== undefined
+        ? leavesSlot
+        : showLeaves &&
+          history.leaves.length > 0 && (
+            <ListGroup label="휴회">
+              {history.leaves.map((leave) => (
+                <ListRow
+                  key={`${leave.startYear}-${leave.startMonth}`}
+                  title={leaveLabel(leave)}
+                />
+              ))}
+            </ListGroup>
+          )}
     </div>
   );
 }

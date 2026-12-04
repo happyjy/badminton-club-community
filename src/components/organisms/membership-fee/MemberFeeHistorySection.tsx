@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { ReactNode, useState } from 'react';
 
 import axios from 'axios';
 
@@ -6,6 +6,8 @@ import { Skeleton } from '@/components/atoms/Skeleton';
 import { EmptyState } from '@/components/molecules/EmptyState';
 
 import { useMemberFeeHistory } from '@/hooks/membership-fee/useMemberFeeHistory';
+
+import type { MemberFeeHistory } from '@/types/membership-fee.types';
 
 import { MemberFeeHistoryView } from './MemberFeeHistoryView';
 
@@ -15,6 +17,10 @@ interface MemberFeeHistorySectionProps {
   /** 있으면 맨 위에 섹션 제목으로 그린다 (회원 상세의 "납부 이력") */
   title?: string;
   showLeaves: boolean;
+  /** 계좌가 있으면 "입금 안내"를 그린다 (내 회비) */
+  showDepositGuide?: boolean;
+  /** 주면 기본 휴회 묶음 대신 이 결과를 그린다 (내 회비의 휴회 신청) */
+  renderLeaves?: (history: MemberFeeHistory) => ReactNode;
 }
 
 /** 서버가 알려 준 실패 사유. 없으면 null */
@@ -32,6 +38,8 @@ export function MemberFeeHistorySection({
   userId,
   title,
   showLeaves,
+  showDepositGuide,
+  renderLeaves,
 }: MemberFeeHistorySectionProps) {
   const [year, setYear] = useState<number | undefined>(undefined);
   const { data, isLoading, error } = useMemberFeeHistory(clubId, userId, year);
@@ -53,6 +61,8 @@ export function MemberFeeHistorySection({
           history={data}
           onChangeYear={setYear}
           showLeaves={showLeaves}
+          showDepositGuide={showDepositGuide}
+          leavesSlot={renderLeaves?.(data)}
         />
       )}
     </section>
