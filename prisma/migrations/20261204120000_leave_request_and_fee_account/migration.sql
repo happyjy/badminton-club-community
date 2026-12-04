@@ -2,6 +2,9 @@
 
 BEGIN;
 
+-- 5초 안에 잠금을 못 얻으면 아무것도 바꾸지 않고 실패한다(다시 시도하면 된다)
+SET LOCAL lock_timeout = '5s';
+
 -- CreateEnum
 CREATE TYPE "LeaveRequestStatus" AS ENUM ('PENDING', 'APPROVED', 'REJECTED', 'CANCELED');
 
