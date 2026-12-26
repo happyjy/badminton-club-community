@@ -1,0 +1,6 @@
+# Claude Code가 워크트리를 만들 때 메인 체크아웃에서 복사할 파일 (.gitignore 문법)
+# .gitignore 대상인 파일만 복사된다.
+#
+# 주의: .env의 DATABASE_URL은 프로덕션 Supabase를 가리킨다(CLAUDE.md 참고).
+# 워크트리에서 dev 서버를 띄우면 운영 DB에 직접 붙는다.
+.env
