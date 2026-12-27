@@ -318,6 +318,90 @@ describe('POST records/bulk-confirm — 자동 배정', () => {
   });
 });
 
+describe('POST records/bulk-confirm — 부족분 채우기', () => {
+  const shortMay = (clubMemberId = 1) =>
+    fakeDb.addPayment({ clubMemberId, year: 2026, month: 5, amount: 20000 });
+
+  it('덜 낸 달의 남은 금액과 같은 입금을 그 달에 확정한다', async () => {
+    shortMay();
+    const id = matched({ amount: 5000 });
+
+    const { data } = await bulkConfirm([id]);
+
+    expect(data.results.success).toEqual([id]);
+    expect(amountsIn(1, 2026, 5)).toEqual([20000, 5000]);
+    expect(fakeDb.record(id).status).toBe('CONFIRMED');
+  });
+
+  it('남은 금액 + 단가 × k인 입금을 부족한 달과 다음 달에 확정한다', async () => {
+    shortMay();
+    const id = matched({ amount: 30000 });
+
+    const { data } = await bulkConfirm([id]);
+
+    expect(data.results.success).toEqual([id]);
+    expect(amountsIn(1, 2026, 5)).toEqual([20000, 5000]);
+    expect(amountsIn(1, 2026, 6)).toEqual([25000]);
+  });
+
+  it('부족 안내만 붙은 평소 입금은 확정한다', async () => {
+    shortMay();
+    const id = matched({ amount: 25000 });
+
+    const { data } = await bulkConfirm([id]);
+
+    expect(data.results.success).toEqual([id]);
+    expect(amountsIn(1, 2026, 5)).toEqual([20000]);
+    expect(amountsIn(1, 2026, 6)).toEqual([25000]);
+  });
+
+  it('같은 요청의 앞 건이 만든 부족을 뒤 건이 채운다', async () => {
+    const first = matched({ amount: 20000 });
+    await confirm(first, { year: 2026, months: [5] });
+    const second = matched({ amount: 5000 });
+
+    const { data } = await bulkConfirm([second]);
+
+    expect(data.results.success).toEqual([second]);
+    expect(amountsIn(1, 2026, 5)).toEqual([20000, 5000]);
+  });
+
+  it('앞 건이 부족을 채웠으면 뒤 건은 그 달을 다시 채우지 않는다', async () => {
+    shortMay();
+    const early = matched({
+      amount: 5000,
+      transactionDate: new Date(2026, 4, 3),
+    });
+    const late = matched({
+      amount: 5000,
+      transactionDate: new Date(2026, 4, 20),
+    });
+
+    const { data } = await bulkConfirm([early, late]);
+
+    expect(data.results.success).toEqual([early]);
+    expect(failure(data, late)).toContain('입금 부족');
+    expect(amountsIn(1, 2026, 5)).toEqual([20000, 5000]);
+  });
+
+  it('빈 달에 덜 낸 두 건을 함께 일괄 확정하면 둘 다 실패하고 아무것도 남지 않는다', async () => {
+    const a = matched({
+      amount: 20000,
+      transactionDate: new Date(2026, 4, 3),
+    });
+    const b = matched({
+      amount: 5000,
+      transactionDate: new Date(2026, 4, 4),
+    });
+
+    const { data } = await bulkConfirm([a, b]);
+
+    expect(data.results.success).toEqual([]);
+    expect(data.results.failed).toHaveLength(2);
+    expect(paymentsOf(1)).toEqual([]);
+  });
+});
+
 describe('POST records/bulk-confirm — 달을 지정했을 때', () => {
   it('지정한 달로 확정한다', async () => {
     const id = matched();

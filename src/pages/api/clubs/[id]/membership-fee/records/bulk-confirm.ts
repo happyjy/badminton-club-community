@@ -8,6 +8,7 @@ import {
   loadPlannerContext,
   planRecord,
 } from '@/lib/membership-fee/confirmPlanner';
+import { monthExpectation } from '@/lib/membership-fee/expectedAmount';
 import { parseStoredMonthHints } from '@/lib/membership-fee/monthHintParser';
 import { storedReviewReason } from '@/lib/membership-fee/paymentKind';
 import { recordMemberIds } from '@/lib/membership-fee/recordAnnotator';
@@ -198,6 +199,49 @@ export default withAuth(async function handler(
         continue;
       }
 
+      // 부족분을 채우는 확정은 칸별 금액과 칸별 한도로 넣는다 (자동 배정 경로에서만 있다).
+      let write: {
+        amounts?: number[];
+        allowTopUp?: boolean;
+        topUpLimits?: number[];
+      } = {};
+      if (!userSelected && plan.amounts) {
+        const ascending = targets.every(
+          (ym, k) =>
+            k === 0 ||
+            ym.year * 12 + ym.month >
+              targets[k - 1].year * 12 + targets[k - 1].month
+        );
+        // applyPlan이 칸을 달 순서로 정렬해 금액을 짝짓는다. 순서가 다르면 금액이 엇갈리므로 막는다.
+        if (!ascending) {
+          fail(record.id, '확정할 달의 순서가 올바르지 않습니다');
+          continue;
+        }
+        const topUpLimits: number[] = [];
+        let noRateYear: number | null = null;
+        memberIds.forEach((memberId, i) => {
+          for (const ym of targets) {
+            const expectation = plan.resolve.isCoupleRate
+              ? null
+              : monthExpectation(ctx, memberId, ym);
+            if (!plan.resolve.isCoupleRate && !expectation) {
+              noRateYear ??= ym.year;
+              continue;
+            }
+            topUpLimits.push(
+              plan.resolve.isCoupleRate
+                ? plan.resolve.perMemberPerMonth[i]
+                : expectation!.cap
+            );
+          }
+        });
+        if (noRateYear !== null) {
+          fail(record.id, `${noRateYear}년 회비 설정이 없습니다`);
+          continue;
+        }
+        write = { amounts: plan.amounts, allowTopUp: true, topUpLimits };
+      }
+
       try {
         await prisma.$transaction((tx) =>
           applyPlan(tx, {
@@ -206,15 +250,35 @@ export default withAuth(async function handler(
             selections: targets,
             resolve: plan.resolve,
             confirmedById: actor.id,
+            ...write,
           })
         );
-        // 뒤의 건이 방금 확정한 달을 피하도록 납부 이력에 더한다.
-        for (const memberId of memberIds) {
+        // 뒤의 건이 방금 확정한 달을 피하고, 덜 낸 달을 알아보도록 칸별 금액과 기간을 납부 이력에 더한다.
+        const sorted = [...targets].sort(
+          (a, b) => a.year * 12 + a.month - (b.year * 12 + b.month)
+        );
+        memberIds.forEach((memberId, i) => {
+          const created = sorted.flatMap((ym, s) => {
+            const amount = write.amounts
+              ? (write.amounts[i * sorted.length + s] ?? 0)
+              : plan.resolve.perMemberPerMonth[i] +
+                (s === 0 ? plan.resolve.firstMonthExtraPerMember[i] : 0);
+            if (amount === 0) return [];
+            return [
+              {
+                ...ym,
+                amount,
+                period: write.amounts
+                  ? ('MONTHLY' as const)
+                  : plan.resolve.period,
+              },
+            ];
+          });
           ctx.paidByMember.set(memberId, [
             ...(ctx.paidByMember.get(memberId) ?? []),
-            ...targets,
+            ...created,
           ]);
-        }
+        });
         results.success.push(record.id);
       } catch (error: any) {
         fail(record.id, error.message || '처리 중 오류');
