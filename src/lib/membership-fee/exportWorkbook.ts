@@ -6,7 +6,9 @@ import {
   FEE_STATUS_LEGEND,
   type FeeStatusSheetRow,
   HEADER_FILL,
+  INK,
   PAPER,
+  shortfallText,
 } from './feeStatusSheet';
 import { type MemberYearStatus } from './memberYearStatus';
 
@@ -60,6 +62,12 @@ function writeMemberRow(row: ExcelJS.Row, member: FeeStatusSheetRow) {
   member.cells.forEach((status, index) => {
     const cell = row.getCell(FIRST_MONTH_COLUMN + index);
     if (status !== 'FUTURE') cell.fill = solid(CELL_FILL[status]);
+    const remaining = member.shortfalls[index];
+    if (status === 'PARTIAL' && remaining != null) {
+      cell.value = shortfallText(remaining);
+      cell.font = { size: 9, color: { argb: INK } };
+      cell.alignment = center;
+    }
     cell.border = box(bottom);
   });
 
@@ -111,7 +119,7 @@ export async function buildFeeStatusWorkbook(params: {
   asOfCell.font = { bold: true };
   asOfCell.alignment = { horizontal: 'right' };
 
-  // 범례: 표의 오른쪽 끝에 맞춰 "이름 + 색칸"을 다섯 쌍 둔다
+  // 범례: 표의 오른쪽 끝에 맞춰 "이름 + 색칸"을 범례 개수만큼 둔다
   const legendStart = NOTE_COLUMN - FEE_STATUS_LEGEND.length * 2 + 1;
   FEE_STATUS_LEGEND.forEach(({ label, status }, index) => {
     const labelCell = sheet.getCell(LEGEND_ROW, legendStart + index * 2);

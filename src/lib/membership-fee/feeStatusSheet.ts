@@ -39,6 +39,10 @@ export const FEE_STATUS_LEGEND: {
   { label: '해당없음', status: 'NONE' },
 ];
 
+/** 부족 칸에 적는 글자. 남은 금액 앞에 '-'를 붙인다 (예: -5,000) */
+export const shortfallText = (remaining: number) =>
+  `-${remaining.toLocaleString('ko-KR')}`;
+
 /** 'FFFFF2CC' → '#FFF2CC' */
 export const argbToCss = (argb: string) => `#${argb.slice(2)}`;
 
@@ -48,6 +52,8 @@ export interface FeeStatusSheetRow {
   name: string;
   /** 1~12월 칸 상태 ([0]이 1월). 병가 칸에는 사유를 적지 않고 색만 칠한다 (2026-11-26 사용자 요청) */
   cells: CellStatus[];
+  /** 칸마다 남은 금액 (`cells`와 같은 길이, [0]이 1월). 부족한 달만 숫자, 나머지는 null */
+  shortfalls: (number | null)[];
   /** 직책, 지금 부부면 "부부"(둘 다면 "총무 · 부부"), 탈퇴 회원은 "YYYY.MM 탈퇴" */
   remark: string;
   /** 이 줄 아래 선이 굵은지 (직책 회원 묶음 끝, 활동 회원 끝) */
@@ -75,6 +81,7 @@ const toRow = (
   no,
   name: member.name,
   cells: MONTHS.map((month) => member.cells[month]),
+  shortfalls: MONTHS.map((month) => member.shortfalls[month] ?? null),
   remark,
   thickBottom,
 });

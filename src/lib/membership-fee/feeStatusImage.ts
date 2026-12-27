@@ -8,6 +8,7 @@ import {
   INK,
   paginateFeeStatusSheet,
   PAPER,
+  shortfallText,
 } from './feeStatusSheet';
 
 /**
@@ -213,6 +214,21 @@ export function paintFeeStatusPage(
       );
     });
 
+    // 부족 칸에는 남은 금액을 적는다. 칸에 안 들어가면 글자 크기를 줄인다
+    row.cells.forEach((status, monthIndex) => {
+      const remaining = row.shortfalls[monthIndex];
+      if (status !== 'PARTIAL' || remaining == null) return;
+      const text = shortfallText(remaining);
+      ctx.fillStyle = ink;
+      ctx.textAlign = 'center';
+      fitFontSize(ctx, text, columns.month - CELL_PADDING, 12, MIN_NAME_SIZE);
+      ctx.fillText(
+        text,
+        IMAGE_LAYOUT.monthLeft(monthIndex) + columns.month / 2,
+        middle
+      );
+    });
+
     ctx.fillStyle = ink;
     ctx.textAlign = 'center';
     ctx.font = font(400, 12);
@@ -289,7 +305,7 @@ function allText(sheet: FeeStatusSheetResponse): string {
     asOfLabel(sheet.asOf),
     ...HEADER_LABELS,
     ...FEE_STATUS_LEGEND.map(({ label }) => label),
-    '- 0123456789…·탈퇴',
+    '- 0123456789…·탈퇴,',
     ...sheet.rows.flatMap((row) => [row.name, row.remark]),
   ].join('');
 }

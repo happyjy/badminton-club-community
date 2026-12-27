@@ -64,6 +64,7 @@ const row = (over: Partial<FeeStatusSheetRow> = {}): FeeStatusSheetRow => ({
   no: 1,
   name: '가나다',
   cells: Array<CellStatus>(12).fill('PAID'),
+  shortfalls: Array<number | null>(12).fill(null),
   remark: '',
   thickBottom: false,
   ...over,
@@ -228,6 +229,70 @@ describe('paintFeeStatusPage', () => {
         (call) => call.op === 'stroke' && call.lineWidth === 2
       )
     ).toHaveLength(1);
+  });
+});
+
+describe('부족 칸', () => {
+  it('부족 칸은 부족 색으로 칠하고 남은 금액을 적는다', () => {
+    const cells = Array<CellStatus>(12).fill('PAID');
+    cells[4] = 'PARTIAL';
+    const shortfalls = Array<number | null>(12).fill(null);
+    shortfalls[4] = 5000;
+    const calls = paint([row({ cells, shortfalls })]);
+    const top = IMAGE_LAYOUT.rowTop(0);
+    const left = IMAGE_LAYOUT.monthLeft(4);
+
+    expect(fillAt(calls, left, top)[0].fillStyle).toBe('#F4B183');
+    const text = calls.find(
+      (call) => call.op === 'fillText' && call.args[0] === '-5,000'
+    )!;
+    expect(text.fillStyle).toBe('#000000');
+    expect(Number(text.args[1])).toBe(left + IMAGE_LAYOUT.columns.month / 2);
+    expect(Number(text.args[2])).toBe(top + IMAGE_LAYOUT.heights.row / 2);
+    // 한 칸에 들어간다
+    expect(widthOf('-5,000', sizeOf(text))).toBeLessThanOrEqual(
+      IMAGE_LAYOUT.columns.month - 4
+    );
+  });
+
+  it('금액이 큰 부족도 한 칸에 들어간다', () => {
+    const cells = Array<CellStatus>(12).fill('PARTIAL');
+    const shortfalls = Array<number | null>(12).fill(20000);
+    const calls = paint([row({ cells, shortfalls })]);
+    const text = calls.find(
+      (call) => call.op === 'fillText' && call.args[0] === '-20,000'
+    )!;
+
+    expect(widthOf('-20,000', sizeOf(text))).toBeLessThanOrEqual(
+      IMAGE_LAYOUT.columns.month - 4
+    );
+  });
+
+  it('범례 여섯 개가 모두 이미지 안에 들어간다', () => {
+    const calls = paint([row()]);
+    const legendY = 72 + 24 + 14;
+    const boxes = calls.filter(
+      (call) =>
+        call.op === 'fillRect' &&
+        call.args[1] === legendY - 8 &&
+        call.args[2] === 36
+    );
+    const labels = calls.filter(
+      (call) => call.op === 'fillText' && call.args[2] === legendY
+    );
+
+    expect(boxes).toHaveLength(6);
+    const leftmostBox = Math.min(...boxes.map((call) => Number(call.args[0])));
+    const leftmostLabel = Math.min(
+      ...labels.map(
+        (call) =>
+          Number(call.args[1]) - widthOf(String(call.args[0]), sizeOf(call))
+      )
+    );
+    expect(Math.min(leftmostBox, leftmostLabel)).toBeGreaterThanOrEqual(0);
+    expect(
+      Math.max(...boxes.map((call) => Number(call.args[0]) + 36))
+    ).toBeLessThanOrEqual(800);
   });
 });
 
