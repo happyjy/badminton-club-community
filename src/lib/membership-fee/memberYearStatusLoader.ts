@@ -1,4 +1,6 @@
+import { loadPlannerContext } from './confirmPlanner';
 import { exemptMonthsOf } from './exemption';
+import { monthExpectation } from './expectedAmount';
 
 import type { MemberYearInput } from './memberYearStatus';
 import type { PrismaClient } from '@prisma/client';
@@ -99,10 +101,13 @@ export async function loadMemberYearData(
         clubMemberId: true,
         month: true,
         amount: true,
+        period: true,
         paymentRecordId: true,
       },
     }),
   ]);
+  // 달마다 내야 할 금액을 정하는 데 쓴다 (단가·부부 이력·면제·휴회)
+  const expectation = await loadPlannerContext(prisma, clubId);
 
   const exemptMonthsOfMember = new Map<number, number[]>();
   for (const { clubMemberId, ...period } of exemptions) {
@@ -137,6 +142,8 @@ export async function loadMemberYearData(
   }
 
   const paidMonthsOf = new Map<number, Set<number>>();
+  const monthlyAmountsOf = new Map<number, Map<number, number>>();
+  const annualMonthsOf = new Map<number, Set<number>>();
   const amountsByMonth = new Map<number, number>();
   const manualPayments = { count: 0, amount: 0 };
   for (const payment of payments) {
@@ -144,6 +151,21 @@ export async function loadMemberYearData(
     const paid = paidMonthsOf.get(payment.clubMemberId) ?? new Set<number>();
     paid.add(payment.month);
     paidMonthsOf.set(payment.clubMemberId, paid);
+    if (payment.period === 'ANNUAL') {
+      const annual =
+        annualMonthsOf.get(payment.clubMemberId) ?? new Set<number>();
+      annual.add(payment.month);
+      annualMonthsOf.set(payment.clubMemberId, annual);
+    } else {
+      // 직접 추가한 월납도 낸 금액에 든다
+      const amounts =
+        monthlyAmountsOf.get(payment.clubMemberId) ?? new Map<number, number>();
+      amounts.set(
+        payment.month,
+        (amounts.get(payment.month) ?? 0) + payment.amount
+      );
+      monthlyAmountsOf.set(payment.clubMemberId, amounts);
+    }
     if (payment.paymentRecordId == null) {
       manualPayments.count += 1;
       manualPayments.amount += payment.amount;
@@ -156,14 +178,28 @@ export async function loadMemberYearData(
   }
 
   return {
-    members: clubMembers.map((member) => ({
-      ...member,
-      exemptMonths: exemptMonthsOfMember.get(member.id) ?? [],
-      isCouple: partnerNameOf.has(member.id),
-      couplePartnerName: partnerNameOf.get(member.id) ?? null,
-      leavePeriods: leavesOf.get(member.id) ?? [],
-      paidMonths: paidMonthsOf.get(member.id) ?? new Set<number>(),
-    })),
+    members: clubMembers.map((member) => {
+      const dueByMonth = new Map<number, number>();
+      for (let month = 1; month <= 12; month++) {
+        const due = monthExpectation(expectation, member.id, {
+          year,
+          month,
+        })?.due;
+        if (due != null) dueByMonth.set(month, due);
+      }
+      return {
+        ...member,
+        exemptMonths: exemptMonthsOfMember.get(member.id) ?? [],
+        isCouple: partnerNameOf.has(member.id),
+        couplePartnerName: partnerNameOf.get(member.id) ?? null,
+        leavePeriods: leavesOf.get(member.id) ?? [],
+        paidMonths: paidMonthsOf.get(member.id) ?? new Set<number>(),
+        monthlyPaidAmounts:
+          monthlyAmountsOf.get(member.id) ?? new Map<number, number>(),
+        annualPaidMonths: annualMonthsOf.get(member.id) ?? new Set<number>(),
+        dueByMonth,
+      };
+    }),
     amountsByMonth,
     manualPayments,
     coupleGroupCount: coupleGroups.length,

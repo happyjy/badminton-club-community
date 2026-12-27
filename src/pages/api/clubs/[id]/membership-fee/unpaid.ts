@@ -1,7 +1,9 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 
 import { authorizeClubPermission } from '@/lib/clubAuth';
+import { loadPlannerContext } from '@/lib/membership-fee/confirmPlanner';
 import { isMonthExempt } from '@/lib/membership-fee/exemption';
+import { monthExpectation } from '@/lib/membership-fee/expectedAmount';
 import {
   isMonthObligated,
   type LeavePeriod,
@@ -131,10 +133,26 @@ export default withAuth(async function handler(
       },
       select: {
         clubMemberId: true,
+        amount: true,
+        period: true,
       },
     });
 
+    // 연납으로 낸 달은 금액을 비교하지 않는다. 월납은 합이 내야 할 금액에 차는지 본다.
+    const annualPaidIds = new Set<number>();
+    const monthlyPaidSum = new Map<number, number>();
+    payments.forEach((p) => {
+      if (p.period === 'ANNUAL') {
+        annualPaidIds.add(p.clubMemberId);
+        return;
+      }
+      monthlyPaidSum.set(
+        p.clubMemberId,
+        (monthlyPaidSum.get(p.clubMemberId) ?? 0) + p.amount
+      );
+    });
     const paidMemberIds = new Set(payments.map((p) => p.clubMemberId));
+    const expectation = await loadPlannerContext(prisma, clubIdNumber);
 
     // 미납 회원 목록 생성 — 부부도 본인 기준으로 의무·납부 판단
     const unpaidMembers: Array<{
@@ -143,6 +161,8 @@ export default withAuth(async function handler(
       phoneNumber: string;
       type: 'regular' | 'couple';
       partnerName?: string | null;
+      /** 덜 낸 경우 남은 금액. 그 달에 낸 돈이 없으면 null */
+      shortfall: number | null;
     }> = [];
 
     clubMembers.forEach((member) => {
@@ -161,8 +181,18 @@ export default withAuth(async function handler(
       )
         return;
 
-      // 이미 납부한 회원 제외
-      if (paidMemberIds.has(member.id)) return;
+      // 이미 다 낸 회원 제외. 덜 낸 회원은 남은 금액과 함께 목록에 둔다.
+      let shortfall: number | null = null;
+      if (paidMemberIds.has(member.id)) {
+        if (annualPaidIds.has(member.id)) return;
+        const due = monthExpectation(expectation, member.id, {
+          year,
+          month,
+        })?.due;
+        const paid = monthlyPaidSum.get(member.id) ?? 0;
+        if (due == null || paid >= due) return;
+        shortfall = due - paid;
+      }
 
       const coupleGroupId = memberToCoupleGroup.get(member.id);
       const coupleGroup = coupleGroupId
@@ -178,6 +208,7 @@ export default withAuth(async function handler(
         phoneNumber: member.phoneNumber,
         type: coupleGroupId ? 'couple' : 'regular',
         partnerName: partnerMember?.clubMember.name ?? null,
+        shortfall,
       });
     });
 

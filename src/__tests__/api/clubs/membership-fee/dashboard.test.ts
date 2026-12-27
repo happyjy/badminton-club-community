@@ -34,6 +34,7 @@ interface Member {
   exemptMonths: number[];
   leaveMonths: number[];
   cells: Record<number, string>;
+  shortfalls?: Record<number, number>;
   feeObligationStartMonth: string | null;
   isLeft: boolean;
   leftMonth?: number;
@@ -279,6 +280,91 @@ describe('GET /api/clubs/[id]/membership-fee/dashboard', () => {
       '라마바',
       '마바사',
     ]);
+  });
+
+  describe('덜 낸 달 (부족 칸)', () => {
+    it('덜 낸 달은 부족 칸이고 남은 금액이 실리며, 월별 납부 인원에서 빠진다', async () => {
+      fakeDb.addPayment({
+        clubMemberId: 1,
+        year: 2026,
+        month: 9,
+        amount: 20000,
+      });
+      const { data, member } = await dashboard();
+
+      expect(member('가나다').cells[9]).toBe('PARTIAL');
+      expect(member('가나다').shortfalls).toEqual({ 9: 5000 });
+      expect(member('가나다').payments[9]).toBe(false);
+      expect(data.summary.monthlyStats[8]).toMatchObject({ paidCount: 0 });
+    });
+
+    it('부부가 함께 덜 낸 입금은 두 사람 칸이 각각 부족이다', async () => {
+      for (const clubMemberId of [3, 4]) {
+        fakeDb.addPayment({
+          clubMemberId,
+          year: 2026,
+          month: 5,
+          amount: 20000,
+        });
+      }
+      const { member } = await dashboard();
+
+      expect(member('다라마').shortfalls).toEqual({ 5: 2500 });
+      expect(member('라마바').shortfalls).toEqual({ 5: 2500 });
+      expect(member('라마바').cells[5]).toBe('PARTIAL');
+    });
+
+    it('배우자가 휴회인 달은 일반 단가와 비교한다', async () => {
+      fakeDb.addLeave(4, { year: 2026, month: 5 });
+      fakeDb.addPayment({
+        clubMemberId: 3,
+        year: 2026,
+        month: 5,
+        amount: 22500,
+      });
+      const { member } = await dashboard();
+
+      expect(member('다라마').shortfalls).toEqual({ 5: 2500 });
+    });
+
+    it('연납으로 낸 달은 금액과 상관없이 완납이다', async () => {
+      fakeDb.addPayment({
+        clubMemberId: 1,
+        year: 2026,
+        month: 9,
+        amount: 22916,
+        period: 'ANNUAL',
+      });
+      const { member } = await dashboard();
+
+      expect(member('가나다').cells[9]).toBe('PAID');
+      expect(member('가나다').shortfalls).toEqual({});
+    });
+
+    it('확정을 취소하면 칸이 다시 계산된다', async () => {
+      fakeDb.addPayment({
+        clubMemberId: 1,
+        year: 2026,
+        month: 9,
+        amount: 20000,
+      });
+      const added = fakeDb.addPayment({
+        clubMemberId: 1,
+        year: 2026,
+        month: 9,
+        amount: 5000,
+      });
+      expect((await dashboard()).member('가나다').cells[9]).toBe('PAID');
+
+      // 5000원 건의 확정을 취소하면 그 납부가 사라진다
+      fakeDb.state.payments = fakeDb.state.payments.filter(
+        (payment) => payment.id !== added
+      );
+      const after = (await dashboard()).member('가나다');
+
+      expect(after.cells[9]).toBe('PARTIAL');
+      expect(after.shortfalls).toEqual({ 9: 5000 });
+    });
   });
 
   describe('남은 일 (latestUpload.pendingWork)', () => {

@@ -20,6 +20,8 @@ interface UnpaidMember {
   phoneNumber: string;
   type: 'regular' | 'couple';
   partnerName?: string | null;
+  /** 덜 낸 경우 남은 금액. 그 달에 낸 돈이 없으면 null */
+  shortfall: number | null;
 }
 
 interface UnpaidResponse {
