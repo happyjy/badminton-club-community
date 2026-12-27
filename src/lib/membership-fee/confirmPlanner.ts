@@ -14,6 +14,7 @@ import {
 import { ratesForYear } from './feeRates';
 import { kstYearMonth } from './kst';
 import { assignMonths } from './monthAssigner';
+import { planShortfallFill } from './shortfallFill';
 import { feeAmountOf, type FeeRateSettings } from './transactionClassifier';
 
 import type { CoupleHistoryRow } from './coupleHistory';
@@ -30,8 +31,10 @@ import type { FeePeriod, Prisma, PrismaClient } from '@prisma/client';
 type YM = { year: number; month: number };
 
 export interface PaidMonth extends YM {
-  /** 그 달에 낸 금액. 부족분 충당을 알아볼 때 쓴다 */
+  /** 그 달에 낸 금액. 부족한 달을 찾을 때 쓴다. 없으면 그 달은 금액을 비교하지 않는다 */
   amount?: number;
+  /** 연납으로 낸 달은 부족한 달로 보지 않는다. 없으면 월납이다 */
+  period?: FeePeriod;
 }
 
 /** 판정에 필요한 클럽 전체의 맥락. 핸들러가 한 번 읽어 여러 건에 쓴다 */
@@ -71,8 +74,17 @@ export interface RecordPlan {
   ratesFallbackYear: number | null;
   /** 월 힌트가 의무 시작 전일 때, 앞당기면 되는 시작월 (회원 1명일 때만) */
   suggestedStartMonth: YM | null;
-  /** 이 금액이 정확히 채우는, 앞서 덜 낸 달 (회원 1명일 때만) */
+  /**
+   * 칸별 금액. 회원·달 순서(회원 우선, 달은 이른 순)다.
+   * 부족분을 채우는 계획에만 있고, null이면 확정이 지금 규칙(단가)대로 정한다.
+   */
+  amounts: number[] | null;
+  /** 검토로 만들지 않는 안내 (일괄 확정을 막지 않는다) */
+  notices: string[];
+  /** 이 입금이 채우는, 앞서 덜 낸 달 (회원 1명, 월 힌트가 없을 때만) */
   partialPaidMonth: YM | null;
+  /** 채우는 달의 남은 금액. 채우지 않으면 null */
+  partialRemaining: number | null;
   /** 확정할 달이 매칭 회원의 면제 기간에 걸릴 때의 사유 (대납이 면제 회원의 납부로 잡히지 않게 막는다) */
   exemptReason: string | null;
 }
@@ -192,34 +204,6 @@ function findSuggestedStartMonth(
   return monthIndex(earliest) < startIndex ? earliest : null;
 }
 
-/**
- * 이 금액이 정확히 채우는, 앞서 덜 낸 달을 찾는다 (회원 1명, 부족 입금일 때만).
- * "20,000원을 내고 나중에 5,000원을 더 낸" 경우다. 금액이 정확히 맞을 때만 인정해
- * 연납을 12로 나눈 금액 같은 것을 부족 납부로 오해하지 않는다.
- */
-function findPartialPaidMonth(
-  ctx: PlannerContext,
-  input: PlanInput,
-  resolve: ResolveResult
-): YM | null {
-  if (!resolve.shortfall || input.memberIds.length !== 1) return null;
-  const paidAmountByMonth = new Map<number, { ym: YM; amount: number }>();
-  for (const paid of ctx.paidByMember.get(input.memberIds[0]) ?? []) {
-    if (paid.amount == null) continue;
-    const key = monthIndex(paid);
-    const current = paidAmountByMonth.get(key);
-    paidAmountByMonth.set(key, {
-      ym: { year: paid.year, month: paid.month },
-      amount: (current?.amount ?? 0) + paid.amount,
-    });
-  }
-  const target = resolve.perMemberPerMonth[0];
-  const completed = [...paidAmountByMonth.values()]
-    .filter((paid) => paid.amount + feeAmountOf(input) === target)
-    .sort((a, b) => monthIndex(b.ym) - monthIndex(a.ym))[0];
-  return completed?.ym ?? null;
-}
-
 const EMPTY_RESOLVE: ResolveResult = {
   perMemberPerMonth: [],
   firstMonthExtraPerMember: [],
@@ -241,7 +225,10 @@ function failedPlan(error: string, resolve = EMPTY_RESOLVE): RecordPlan {
     error,
     ratesFallbackYear: null,
     suggestedStartMonth: null,
+    amounts: null,
+    notices: [],
     partialPaidMonth: null,
+    partialRemaining: null,
     exemptReason: null,
   };
 }
@@ -297,18 +284,34 @@ export function planRecord(ctx: PlannerContext, input: PlanInput): RecordPlan {
     paid: input.memberIds.flatMap((id) => ctx.paidByMember.get(id) ?? []),
   });
 
-  const partialPaidMonth = findPartialPaidMonth(ctx, input, resolve);
+  // 회원 1명이 힌트 없이 낸 입금은 앞서 덜 낸 달부터 채우는지 본다 (스펙 5.3).
+  const fill =
+    input.memberIds.length === 1 && !input.monthHints
+      ? planShortfallFill(ctx, {
+          memberId: input.memberIds[0],
+          feeAmount,
+          period: resolve.period,
+          rate: picked.rates.regularMonthly,
+          lastYear: txYear + 1,
+        })
+      : null;
+  const filling = fill?.kind === 'fill' ? fill : null;
+  const selections = filling ? filling.selections : assigned.selections;
+
   const reviewReasons: string[] = [];
-  if (resolve.shortfall) {
-    const shortfall = `입금 부족 (${won(feeAmount)} < ${won(resolve.totalPerMonth)})`;
-    reviewReasons.push(
-      partialPaidMonth
-        ? `${shortfall} — ${partialPaidMonth.year}년 ${partialPaidMonth.month}월 부족분을 채우는 금액으로 보임`
-        : shortfall
-    );
-  }
-  if (resolve.overpay > 0) {
-    reviewReasons.push(`초과 입금 ${won(resolve.overpay)}`);
+  if (filling) {
+    // 채우는 입금은 단가와 비교한 부족·초과가 아니라 채우고 남은 금액으로 본다.
+    // 배정도 assignMonths가 아니라 채우기 계획을 쓰므로 그 사유도 채우기의 것이다.
+    reviewReasons.push(...filling.reviewReasons);
+  } else {
+    if (resolve.shortfall) {
+      reviewReasons.push(
+        `입금 부족 (${won(feeAmount)} < ${won(resolve.totalPerMonth)})`
+      );
+    }
+    if (resolve.overpay > 0) {
+      reviewReasons.push(`초과 입금 ${won(resolve.overpay)}`);
+    }
   }
   if (
     input.matchConfidence != null &&
@@ -318,24 +321,23 @@ export function planRecord(ctx: PlannerContext, input: PlanInput): RecordPlan {
       `매칭 신뢰도 낮음 (${Math.round(input.matchConfidence * 100)}%)`
     );
   }
-  reviewReasons.push(...assigned.reasons);
-  const exemptReason = exemptReasonFor(
-    ctx,
-    input.memberIds,
-    assigned.selections
-  );
+  if (!filling) reviewReasons.push(...assigned.reasons);
+  const exemptReason = exemptReasonFor(ctx, input.memberIds, selections);
   if (exemptReason) reviewReasons.push(exemptReason);
 
   return {
     resolve,
-    selections: assigned.selections,
+    selections,
     usedHints: assigned.usedHints,
     needsReview: reviewReasons.length > 0,
     reviewReasons,
     error: null,
     ratesFallbackYear: picked.fallbackYear,
     suggestedStartMonth: findSuggestedStartMonth(ctx, input),
-    partialPaidMonth,
+    amounts: filling?.amounts ?? null,
+    notices: fill?.kind === 'notice' ? [fill.notice] : [],
+    partialPaidMonth: filling?.target.ym ?? null,
+    partialRemaining: filling?.target.remaining ?? null,
     exemptReason,
   };
 }
@@ -500,7 +502,13 @@ export async function loadPlannerContext(
     }),
     prisma.membershipPayment.findMany({
       where: { clubMember: { clubId } },
-      select: { clubMemberId: true, year: true, month: true, amount: true },
+      select: {
+        clubMemberId: true,
+        year: true,
+        month: true,
+        amount: true,
+        period: true,
+      },
     }),
     prisma.feeExemption.findMany({
       where: { clubMember: { clubId } },

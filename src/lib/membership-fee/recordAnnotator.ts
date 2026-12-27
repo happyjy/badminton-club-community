@@ -53,7 +53,12 @@ export interface RecordAnnotation {
   reviewReasons: string[];
   suggestedStartMonth: YM | null;
   ratesFallbackYear: number | null;
+  /** 이 입금이 채우는, 앞서 덜 낸 달 */
   partialPaidMonth: YM | null;
+  /** 채우는 달의 남은 금액 */
+  partialRemaining: number | null;
+  /** 검토로 만들지 않는 안내 (예: 남아 있는 부족분) */
+  notices: string[];
 }
 
 /** 아직 확정·건너뜀 처리하지 않아 판정이 필요한 상태 */
@@ -159,6 +164,8 @@ export function attachPlans<T extends AnnotatableRecord>(
       suggestedStartMonth: null,
       ratesFallbackYear: null,
       partialPaidMonth: null,
+      partialRemaining: null,
+      notices: [],
     };
 
     const isOpenFee =
@@ -196,16 +203,27 @@ export function attachPlans<T extends AnnotatableRecord>(
       suggestedStartMonth: plan.suggestedStartMonth,
       ratesFallbackYear: plan.ratesFallbackYear,
       partialPaidMonth: plan.partialPaidMonth,
+      partialRemaining: plan.partialRemaining,
+      notices: plan.notices,
     };
 
     // 검토가 필요한 건은 일괄 확정에서 빠지므로 달을 차지하지 않는다.
+    // 넣을 금액과 연납 여부를 함께 쌓아, 같은 회원의 다음 건이 그 달이 다 찼는지 보게 한다.
     if (!needsReview) {
-      for (const memberId of memberIds) {
+      memberIds.forEach((memberId, i) => {
+        const added = plan.selections.map((ym, s) => ({
+          year: ym.year,
+          month: ym.month,
+          amount:
+            plan.amounts?.[i * plan.selections.length + s] ??
+            plan.resolve.perMemberPerMonth[i],
+          period: plan.resolve.period,
+        }));
         planning.paidByMember.set(memberId, [
           ...(planning.paidByMember.get(memberId) ?? []),
-          ...plan.selections,
+          ...added,
         ]);
-      }
+      });
     }
   }
   return annotated;

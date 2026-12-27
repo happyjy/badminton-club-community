@@ -159,8 +159,12 @@ export interface PaymentRecord {
   suggestedStartMonth?: { year: number; month: number } | null;
   /** 거래 연도 단가가 없어 빌려 쓴 직전 연도 */
   ratesFallbackYear?: number | null;
-  /** 매칭 회원이 단가보다 적게 낸 가장 최근 달 (부족분 충당 대상) */
+  /** 이 입금이 채우는, 매칭 회원이 앞서 덜 낸 달 (가장 이른 부족한 달) */
   partialPaidMonth?: { year: number; month: number } | null;
+  /** partialPaidMonth의 남은 금액. 채우지 않으면 null */
+  partialRemaining?: number | null;
+  /** 검토로 만들지 않는 안내 (조회 시점 계산). 일괄 확정을 막지 않는다 */
+  notices?: string[];
   createdAt: Date;
   updatedAt: Date;
   matchedMember?: {

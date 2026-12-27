@@ -80,6 +80,9 @@ describe('planRecord', () => {
       ratesFallbackYear: null,
       suggestedStartMonth: null,
       partialPaidMonth: null,
+      partialRemaining: null,
+      amounts: null,
+      notices: [],
     });
   });
 
@@ -252,36 +255,224 @@ describe('planRecord', () => {
     });
   });
 
-  describe('부족분 충당', () => {
-    it('앞서 덜 낸 달을 정확히 채우는 금액이면 그 달을 알려 준다', () => {
+  describe('부족분 채우기', () => {
+    const ym = (year: number, month: number) => ({ year, month });
+    /** 1번 회원: 1~4월 25,000원, 5월은 20,000원만 냈다 */
+    const shortInMay = () => {
       const context = ctx();
       context.paidByMember = new Map([
         [1, [...in2026(1, 2, 3, 4), { year: 2026, month: 5, amount: 20000 }]],
       ]);
+      return context;
+    };
+    const deposit = (over: Partial<Input> = {}) =>
+      input({ transactionDate: new Date(2026, 4, 23), ...over });
 
-      const plan = planRecord(
-        context,
-        input({ amount: 5000, transactionDate: new Date(2026, 4, 23) })
-      );
+    it('덜 낸 달의 남은 금액과 같은 입금은 그 달을 채우고 검토가 필요 없다', () => {
+      const plan = planRecord(shortInMay(), deposit({ amount: 5000 }));
 
-      expect(plan.partialPaidMonth).toEqual({ year: 2026, month: 5 });
-      expect(plan.needsReview).toBe(true);
-      expect(plan.reviewReasons.join()).toContain('2026년 5월 부족분');
+      expect(plan.selections).toEqual([ym(2026, 5)]);
+      expect(plan.amounts).toEqual([5000]);
+      expect(plan.needsReview).toBe(false);
+      expect(plan.reviewReasons).toEqual([]);
+      expect(plan.notices).toEqual([]);
+      expect(plan.partialPaidMonth).toEqual(ym(2026, 5));
+      expect(plan.partialRemaining).toBe(5000);
     });
 
-    it('덜 낸 달을 정확히 채우지 않는 금액이면 알려 주지 않는다', () => {
+    it('남은 금액보다 적으면 그 달에 넣고 검토 사유를 단다', () => {
+      const plan = planRecord(shortInMay(), deposit({ amount: 3000 }));
+
+      expect(plan.selections).toEqual([ym(2026, 5)]);
+      expect(plan.amounts).toEqual([3000]);
+      expect(plan.reviewReasons).toEqual([
+        '2026년 5월 부족분 일부 채움 (남은 2,000원)',
+      ]);
+      expect(plan.needsReview).toBe(true);
+      expect(plan.partialPaidMonth).toEqual(ym(2026, 5));
+      expect(plan.partialRemaining).toBe(5000);
+    });
+
+    it('남은 금액 + 단가 × k와 같으면 부족한 달과 다음 k개월로 정한다', () => {
+      const one = planRecord(shortInMay(), deposit({ amount: 30000 }));
+      expect(one.selections).toEqual([ym(2026, 5), ym(2026, 6)]);
+      expect(one.amounts).toEqual([5000, 25000]);
+      expect(one.needsReview).toBe(false);
+      expect(one.reviewReasons).toEqual([]);
+
+      const two = planRecord(shortInMay(), deposit({ amount: 55000 }));
+      expect(two.selections).toEqual([ym(2026, 5), ym(2026, 6), ym(2026, 7)]);
+      expect(two.amounts).toEqual([5000, 25000, 25000]);
+      expect(two.needsReview).toBe(false);
+    });
+
+    it('다음 k개월은 부족한 달 뒤의 빈 의무월에서 고른다', () => {
+      // 3월이 비어 있어도 부족한 5월 뒤의 6월을 고른다
       const context = ctx();
-      // 연납을 12로 나눈 22,916원은 부족 납부가 아니다
+      context.paidByMember = new Map([
+        [1, [...in2026(1, 2, 4), { year: 2026, month: 5, amount: 20000 }]],
+      ]);
+
+      const plan = planRecord(context, deposit({ amount: 30000 }));
+
+      expect(plan.selections).toEqual([ym(2026, 5), ym(2026, 6)]);
+      expect(plan.amounts).toEqual([5000, 25000]);
+    });
+
+    it('부족한 달 뒤에 빈 의무월이 모자라면 그 사유를 단다', () => {
+      const context = shortInMay();
+      // 6월~다음 해 12월이 모두 납부돼 있다
+      context.paidByMember.set(1, [
+        ...context.paidByMember.get(1)!,
+        ...in2026(6, 7, 8, 9, 10, 11, 12),
+        ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((month) => ({
+          year: 2027,
+          month,
+          amount: 25000,
+        })),
+      ]);
+
+      const plan = planRecord(context, deposit({ amount: 30000 }));
+
+      expect(plan.selections).toEqual([ym(2026, 5)]);
+      expect(plan.amounts).toEqual([5000]);
+      expect(plan.reviewReasons).toEqual(['배정할 의무월이 1개월 모자람']);
+    });
+
+    it('맞지 않으면 평소대로 정하고 부족 안내만 단다', () => {
+      const plan = planRecord(shortInMay(), deposit({ amount: 25000 }));
+
+      expect(plan.selections).toEqual([ym(2026, 6)]);
+      expect(plan.amounts).toBeNull();
+      expect(plan.notices).toEqual(['2026년 5월 부족 5,000원이 남아 있음']);
+      expect(plan.needsReview).toBe(false);
+      expect(plan.partialPaidMonth).toBeNull();
+      expect(plan.partialRemaining).toBeNull();
+    });
+
+    it('맞지 않는 금액의 검토 사유는 지금 규칙 그대로 둔다', () => {
+      const plan = planRecord(shortInMay(), deposit({ amount: 10000 }));
+
+      expect(plan.selections).toEqual([ym(2026, 6)]);
+      expect(plan.reviewReasons).toEqual(['입금 부족 (10,000원 < 25,000원)']);
+      expect(plan.notices).toEqual(['2026년 5월 부족 5,000원이 남아 있음']);
+    });
+
+    it('월 힌트가 있으면 부족분 채우기보다 힌트가 먼저다', () => {
+      const plan = planRecord(
+        shortInMay(),
+        deposit({
+          amount: 5000,
+          monthHints: { source: 'depositorName', months: [ym(2026, 7)] },
+        })
+      );
+
+      expect(plan.selections).toEqual([ym(2026, 7)]);
+      expect(plan.amounts).toBeNull();
+      expect(plan.notices).toEqual([]);
+      expect(plan.partialPaidMonth).toBeNull();
+    });
+
+    it('부족한 달이 여럿이면 가장 이른 달을 채운다', () => {
+      const context = ctx();
       context.paidByMember = new Map([
         [
           1,
-          [1, 2, 3, 4].map((month) => ({ year: 2026, month, amount: 22916 })),
+          [
+            ...in2026(1, 2, 4),
+            { year: 2026, month: 3, amount: 20000 },
+            { year: 2026, month: 5, amount: 20000 },
+          ],
         ],
       ]);
 
-      expect(
-        planRecord(context, input({ amount: 5000 })).partialPaidMonth
-      ).toBeNull();
+      const plan = planRecord(context, deposit({ amount: 5000 }));
+
+      expect(plan.selections).toEqual([ym(2026, 3)]);
+      expect(plan.partialPaidMonth).toEqual(ym(2026, 3));
+    });
+
+    it('연납 달은 부족한 달로 보지 않는다', () => {
+      const context = ctx();
+      context.paidByMember = new Map([
+        [
+          1,
+          [
+            ...in2026(1, 2, 3, 4),
+            { year: 2026, month: 5, amount: 22916, period: 'ANNUAL' as const },
+          ],
+        ],
+      ]);
+
+      const plan = planRecord(context, deposit({ amount: 5000 }));
+
+      expect(plan.selections).toEqual([ym(2026, 6)]);
+      expect(plan.reviewReasons).toEqual(['입금 부족 (5,000원 < 25,000원)']);
+      expect(plan.amounts).toBeNull();
+      expect(plan.notices).toEqual([]);
+      expect(plan.partialPaidMonth).toBeNull();
+    });
+
+    it('연납 금액은 부족분 채우기로 나누지 않는다', () => {
+      // 연납 280,000원 = 남은 5,000원 + 25,000원 × 11 이지만 연납으로 본다
+      const context = shortInMay();
+      const annual280 = { ...rates, regularAnnual: 280000 };
+      context.ratesByYear = new Map([
+        [2026, annual280],
+        [2027, annual280],
+      ]);
+
+      const plan = planRecord(context, deposit({ amount: 280000 }));
+
+      expect(plan.resolve.period).toBe('ANNUAL');
+      expect(plan.selections[0]).toEqual(ym(2026, 6));
+      expect(plan.amounts).toBeNull();
+      expect(plan.notices).toEqual(['2026년 5월 부족 5,000원이 남아 있음']);
+    });
+
+    it('부부 회원은 부부 몫에서 낸 금액을 뺀 만큼이 남은 금액이다', () => {
+      const context = ctx();
+      context.paidByMember = new Map([
+        [2, [{ year: 2026, month: 5, amount: 10000 }]],
+      ]);
+
+      const plan = planRecord(
+        context,
+        deposit({ memberIds: [2], amount: 12500 })
+      );
+
+      expect(plan.selections).toEqual([ym(2026, 5)]);
+      expect(plan.amounts).toEqual([12500]);
+      expect(plan.needsReview).toBe(false);
+    });
+
+    it('회비가 0원인 건(전부 회비가 아닌 금액)은 부족분을 채우지 않는다', () => {
+      const plan = planRecord(
+        shortInMay(),
+        deposit({ amount: 25000, nonFeeAmount: 25000 })
+      );
+
+      expect(plan.selections).toEqual([]);
+      expect(plan.amounts).toBeNull();
+      expect(plan.partialPaidMonth).toBeNull();
+    });
+
+    it('여러 명이 매칭된 입금은 부족분 채우기를 하지 않는다', () => {
+      const context = ctx();
+      context.paidByMember = new Map([
+        [2, [{ year: 2026, month: 5, amount: 20000 }]],
+        [3, [{ year: 2026, month: 5, amount: 20000 }]],
+      ]);
+
+      const plan = planRecord(
+        context,
+        deposit({ memberIds: [2, 3], amount: 5000 })
+      );
+
+      expect(plan.amounts).toBeNull();
+      expect(plan.notices).toEqual([]);
+      expect(plan.partialPaidMonth).toBeNull();
+      expect(plan.reviewReasons).toContain('입금 부족 (5,000원 < 45,000원)');
     });
   });
 
@@ -432,10 +623,25 @@ describe('loadPlannerContext', () => {
         ],
       },
       membershipPayment: {
-        findMany: async () => [
-          { clubMemberId: 1, year: 2026, month: 1, amount: 25000 },
-          { clubMemberId: 1, year: 2026, month: 2, amount: 20000 },
-        ],
+        findMany: async (args: { select: Record<string, boolean> }) =>
+          args.select.period
+            ? [
+                {
+                  clubMemberId: 1,
+                  year: 2026,
+                  month: 1,
+                  amount: 25000,
+                  period: 'MONTHLY',
+                },
+                {
+                  clubMemberId: 1,
+                  year: 2026,
+                  month: 2,
+                  amount: 20000,
+                  period: 'ANNUAL',
+                },
+              ]
+            : [],
       },
       feeExemption: {
         findMany: async () => [
@@ -455,8 +661,8 @@ describe('loadPlannerContext', () => {
       { startYear: 2026, startMonth: 3, endYear: 2026, endMonth: 4 },
     ]);
     expect(context.paidByMember.get(1)).toEqual([
-      { year: 2026, month: 1, amount: 25000 },
-      { year: 2026, month: 2, amount: 20000 },
+      { year: 2026, month: 1, amount: 25000, period: 'MONTHLY' },
+      { year: 2026, month: 2, amount: 20000, period: 'ANNUAL' },
     ]);
     expect(context.exemptionsByMember.get(9)).toEqual([
       { year: 2026, startMonth: 4, endMonth: 12 },
