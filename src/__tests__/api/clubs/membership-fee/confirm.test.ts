@@ -802,6 +802,39 @@ describe('POST records/[recordId]/confirm', () => {
       });
     });
 
+    it('회비가 아닌 금액을 뗀 건이 덜 낸 달을 채우고도 남으면 남는 금액을 적을 곳이 없어 거절한다', async () => {
+      // 회비 10,000원 + 가입비 5,000원. 5월에는 5,000원 자리밖에 없다
+      const id = matched({
+        amount: 15000,
+        nonFeeAmount: 5000,
+        nonFeeKind: 'JOINING_FEE',
+      });
+
+      const res = await confirm(id, { year: 2026, months: [5] });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.body.error).toBe('이미 납부된 월이 있습니다: 2026년 5월');
+      expect(paymentsOf(1)).toEqual([]);
+      expect(fakeDb.record(id)).toMatchObject({
+        status: 'MATCHED',
+        nonFeeAmount: 5000,
+        nonFeeKind: 'JOINING_FEE',
+      });
+    });
+
+    it('회비가 아닌 금액을 뗀 건도 덜 낸 달에 맞게 들어가면 확정한다', async () => {
+      const id = matched({
+        amount: 10000,
+        nonFeeAmount: 5000,
+        nonFeeKind: 'JOINING_FEE',
+      });
+
+      const res = await confirm(id, { year: 2026, months: [5] });
+
+      expect(res.statusCode).toBe(200);
+      expect(amountsIn(1, 2026, 5)).toEqual([20000, 5000]);
+    });
+
     it('고른 달에 넣을 금액이 없으면 거절한다', async () => {
       const id = matched({ amount: 5000 });
 

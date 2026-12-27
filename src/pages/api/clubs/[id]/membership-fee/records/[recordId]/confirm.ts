@@ -281,6 +281,18 @@ export default withAuth(async function handler(
           status: 400,
         });
       }
+      // 남는 회비는 회비가 아닌 금액이 없을 때만 초과 입금으로 적는다 (같은 자리를 쓴다).
+      // 회비가 아닌 금액을 뗀 건이 앞서 낸 달을 채우고도 남으면 남는 금액이 어디에도 적히지 않으므로,
+      // 그 달을 넘치게 채우는 것으로 보고 이미 납부된 달로 거절한다.
+      if (fill.leftover > 0 && record.nonFeeAmount > 0) {
+        const toppedUp = slots.filter((slot) => slot.monthlySum > 0);
+        if (toppedUp.length > 0) {
+          return res.status(400).json({
+            error: alreadyPaidMessage(toppedUp.map((slot) => slot.ym)),
+            status: 400,
+          });
+        }
+      }
       write = {
         amounts: fill.amounts,
         allowTopUp: true,
