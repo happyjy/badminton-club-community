@@ -68,24 +68,42 @@ function isKnownCouplePair(a: number, b: number, input: ResolveInput): boolean {
   );
 }
 
+/** 거래월에 그 회원이 회비 의무인지 */
+function isObligatedAtTx(id: number, input: ResolveInput): boolean {
+  const { year, month } = kstYearMonth(input.txDate);
+  return isMonthObligated(
+    year,
+    month,
+    input.memberStartAtMap.get(id) ?? null,
+    input.leaveMap.get(id) ?? [],
+    input.memberLeftAtMap.get(id) ?? null
+  );
+}
+
 function isCouplePayment(input: ResolveInput): boolean {
   if (input.memberIds.length !== 2) return false;
   const [a, b] = input.memberIds;
   const { txDate } = input;
-  const { year, month } = kstYearMonth(txDate);
-  const isObligated = (id: number) =>
-    isMonthObligated(
-      year,
-      month,
-      input.memberStartAtMap.get(id) ?? null,
-      input.leaveMap.get(id) ?? [],
-      input.memberLeftAtMap.get(id) ?? null
-    );
+  const isObligated = (id: number) => isObligatedAtTx(id, input);
 
   const atTx = wasCoupleAt(a, txDate, input.coupleHistories);
   const coupleAtTx = atTx.isCouple && atTx.partnerId === b;
   if (coupleAtTx && isObligated(a) && isObligated(b)) return true;
   return isKnownCouplePair(a, b, input);
+}
+
+/**
+ * 부부 회원 한 명만 매칭됐고 배우자도 거래월에 의무일 때의 부부 몫(세대 단가의 반).
+ * 그 밖에는 null이다. 셀의 내야 할 금액이 이 몫이 되는 달과 같은 조건이다.
+ * (배우자의 면제는 입력에 없어 보지 않는다.)
+ */
+function coupleShareOfSingle(input: ResolveInput): number | null {
+  if (input.memberIds.length !== 1) return null;
+  const [id] = input.memberIds;
+  const atTx = wasCoupleAt(id, input.txDate, input.coupleHistories);
+  if (!atTx.isCouple || atTx.partnerId == null) return null;
+  if (!isObligatedAtTx(atTx.partnerId, input)) return null;
+  return Math.floor(input.rates.coupleMonthly / 2);
 }
 
 export function resolveFeeAmount(input: ResolveInput): ResolveResult {
@@ -114,6 +132,27 @@ export function resolveFeeAmount(input: ResolveInput): ResolveResult {
       monthCount: 12,
       period: 'ANNUAL',
       isCoupleRate,
+      shortfall: false,
+      overpay: 0,
+    };
+  }
+
+  // 부부 한 명이 부부 몫만 냈으면 한 달 완납이다. 한 달 몫만 인정하고,
+  // 부부 몫이 일반 단가 이상이면 해당하지 않는다.
+  const share = coupleShareOfSingle(input);
+  if (
+    share != null &&
+    share > 0 &&
+    share < rates.regularMonthly &&
+    feeAmount === share
+  ) {
+    return {
+      perMemberPerMonth: [share],
+      firstMonthExtraPerMember: [0],
+      totalPerMonth: share,
+      monthCount: 1,
+      period: 'MONTHLY',
+      isCoupleRate: false,
       shortfall: false,
       overpay: 0,
     };
