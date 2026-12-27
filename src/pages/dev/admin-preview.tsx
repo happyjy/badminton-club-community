@@ -611,6 +611,9 @@ const DASHBOARD_MEMBERS = NAMES.map((name, index) => {
     isLeft: kind === 5,
     leftMonth: kind === 5 ? 6 : undefined,
     leftAtFormatted: kind === 5 ? `${PREVIEW_YEAR}.06` : null,
+    // 첫 회원: 9월은 덜 냄(부족), 12월은 초과가 남은 입금이 있음
+    shortfalls: index === 0 ? { 9: 2500 } : undefined,
+    overpays: index === 0 ? { 12: 5000 } : undefined,
   } as unknown as MemberPaymentStatus;
 });
 
