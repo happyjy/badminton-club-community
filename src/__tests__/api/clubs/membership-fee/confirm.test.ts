@@ -95,6 +95,26 @@ const paymentsOf = (clubMemberId: number) =>
 const failure = (data: BulkBody, recordId: string) =>
   data.results.failed.find((f) => f.recordId === recordId)?.reason;
 
+/** 그 회원·달의 납부 금액 (먼저 넣어 둔 납부 포함, 넣은 순서) */
+const amountsIn = (clubMemberId: number, year: number, month: number) =>
+  fakeDb.state.payments
+    .filter(
+      (p) =>
+        p.clubMemberId === clubMemberId && p.year === year && p.month === month
+    )
+    .map((p) => p.amount);
+
+/**
+ * 일반 월 단가를 그 해에 더한다 (가짜 DB의 기본 단가는 2026년뿐이다).
+ * 기본 단가 배열은 테스트끼리 함께 쓰므로 고치지 않고 새 배열로 바꾼다.
+ */
+const addRegularMonthlyRate = (year: number, amount: number) => {
+  const regular = fakeDb.state.feeTypes.find(
+    (type) => type.name === '일반'
+  ) as { rates: unknown[] };
+  regular.rates = [...regular.rates, { year, period: 'MONTHLY', amount }];
+};
+
 /**
  * 1 가나다·2 마바사: 2026년 1~4월 납부한 일반 회원
  * 3 아자차 + 4 카타파: 부부, 1~4월 납부
@@ -449,6 +469,49 @@ describe('applyPlan — 같은 회원·같은 달의 중복 납부', () => {
       apply(second, { distributeAmount: 5000, allowTopUp: true })
     ).rejects.toThrow('그사이 이미 납부된 월이 있습니다: 2026년 5월');
   });
+
+  it('칸별 금액이 있으면 칸마다 그 금액을 넣고, 0원인 칸은 만들지 않는다', async () => {
+    const JUNE = { year: 2026, month: 6 };
+    const id = matched({ amount: 30000 });
+
+    await apply(id, { selections: [MAY, JUNE], amounts: [30000, 0] });
+
+    expect(paymentsOf(1)).toEqual([
+      { year: 2026, month: 5, amount: 30000, period: 'MONTHLY' },
+    ]);
+  });
+
+  it('칸별 한도가 있으면 다시 읽은 합을 그 한도와 비교한다', async () => {
+    fakeDb.addPayment({ clubMemberId: 1, ...MAY, amount: 15000 });
+    const first = matched({ amount: 5000 });
+    const second = matched({ amount: 1000 });
+    const topUp = (amount: number) => ({
+      amounts: [amount],
+      allowTopUp: true,
+      topUpLimits: [20000],
+    });
+
+    await apply(first, topUp(5000));
+    // 단가(25,000원) 안이지만 칸의 한도(20,000원)를 넘는다
+    await expect(apply(second, topUp(1000))).rejects.toThrow(
+      '그사이 이미 납부된 월이 있습니다: 2026년 5월'
+    );
+    expect(amountsIn(1, 2026, 5)).toEqual([15000, 5000]);
+  });
+
+  it('그사이 연납이 확정된 달에는 한도 안이어도 채우지 않는다', async () => {
+    fakeDb.addPayment({
+      clubMemberId: 1,
+      ...MAY,
+      amount: 22916,
+      period: 'ANNUAL',
+    });
+    const id = matched({ amount: 2000 });
+
+    await expect(
+      apply(id, { distributeAmount: 2000, allowTopUp: true })
+    ).rejects.toThrow('그사이 이미 납부된 월이 있습니다: 2026년 5월');
+  });
 });
 
 describe('POST records/[recordId]/confirm — 판정과 저장 사이에 바뀐 경우', () => {
@@ -504,6 +567,8 @@ describe('POST records/[recordId]/confirm', () => {
 
   it('여러 해에 걸친 달을 한 번에 확정한다', async () => {
     fakeDb.state.payments.length = 0;
+    // 칸마다 그 해 단가가 한도라 지난해 단가도 있어야 한다
+    addRegularMonthlyRate(2025, 25000);
     const id = matched({ amount: 50000 });
 
     const res = await confirm(id, {
@@ -553,14 +618,156 @@ describe('POST records/[recordId]/confirm', () => {
       expect(may.map((p) => p.amount)).toEqual([20000, 5000]);
     });
 
-    it('단가를 넘게 되면 이미 납부된 달로 보고 거부한다', async () => {
+    it('먼저 낸 금액이 작아도 뒤에 낸 금액으로 그 달을 채운다', async () => {
+      fakeDb.addPayment({
+        clubMemberId: 2,
+        year: 2026,
+        month: 5,
+        amount: 5000,
+      });
+      const id = matched({ memberIds: [2], amount: 20000 });
+
+      const res = await confirm(id, { year: 2026, months: [5] });
+
+      expect(res.statusCode).toBe(200);
+      expect(amountsIn(2, 2026, 5)).toEqual([5000, 20000]);
+    });
+
+    it('남은 금액보다 적으면 덜 채운 채로 두고 초과로 남기지 않는다', async () => {
+      const id = matched({ amount: 3000 });
+
+      const res = await confirm(id, { year: 2026, months: [5] });
+
+      expect(res.statusCode).toBe(200);
+      expect(amountsIn(1, 2026, 5)).toEqual([20000, 3000]);
+      expect(fakeDb.record(id)).toMatchObject({
+        nonFeeAmount: 0,
+        nonFeeKind: null,
+      });
+    });
+
+    it('덜 낸 달과 다음 달을 함께 고르면 앞 달을 채우고 나머지를 다음 달에 넣는다', async () => {
+      const id = matched({ amount: 30000 });
+
+      const res = await confirm(id, { year: 2026, months: [5, 6] });
+
+      expect(res.statusCode).toBe(200);
+      expect(amountsIn(1, 2026, 5)).toEqual([20000, 5000]);
+      expect(amountsIn(1, 2026, 6)).toEqual([25000]);
+    });
+
+    it('남은 금액보다 많으면 채우고 남는 금액을 초과로 남긴다', async () => {
       const id = matched({ amount: 10000 });
+
+      const res = await confirm(id, { year: 2026, months: [5] });
+
+      expect(res.statusCode).toBe(200);
+      expect(amountsIn(1, 2026, 5)).toEqual([20000, 5000]);
+      expect(fakeDb.record(id)).toMatchObject({
+        nonFeeAmount: 5000,
+        nonFeeKind: 'OVERPAY',
+      });
+    });
+
+    it('고른 달에 넣을 금액이 없으면 거절한다', async () => {
+      const id = matched({ amount: 5000 });
+
+      const res = await confirm(id, { year: 2026, months: [5, 6] });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.body.error).toBe(
+        '고른 달이 많습니다: 2026년 6월에 넣을 금액이 없습니다'
+      );
+      expect(paymentsOf(1)).toEqual([]);
+      expect(fakeDb.record(id).status).toBe('MATCHED');
+    });
+
+    it('연납 달에는 채워 넣지 않는다', async () => {
+      fakeDb.addPayment({
+        clubMemberId: 2,
+        year: 2026,
+        month: 5,
+        amount: 22916,
+        period: 'ANNUAL',
+      });
+      const id = matched({ memberIds: [2], amount: 5000 });
 
       const res = await confirm(id, { year: 2026, months: [5] });
 
       expect(res.statusCode).toBe(400);
       expect(res.body.error).toBe('이미 납부된 월이 있습니다: 2026년 5월');
-      expect(fakeDb.record(id).status).toBe('MATCHED');
+      expect(paymentsOf(2)).toEqual([]);
+    });
+
+    describe('해가 바뀐 뒤 낸 지난해 달', () => {
+      beforeEach(() => {
+        addRegularMonthlyRate(2025, 20000);
+        fakeDb.addPayment({
+          clubMemberId: 1,
+          year: 2025,
+          month: 12,
+          amount: 15000,
+        });
+      });
+      const lastDecember = { selections: [{ year: 2025, months: [12] }] };
+      const january = new Date(2026, 0, 10, 10);
+
+      it('해가 바뀐 뒤 낸 지난해 달은 그 해 단가로 채운다', async () => {
+        const id = matched({ amount: 5000, transactionDate: january });
+
+        const res = await confirm(id, lastDecember);
+
+        expect(res.statusCode).toBe(200);
+        const december = amountsIn(1, 2025, 12) as number[];
+        expect(december.reduce((sum, amount) => sum + amount, 0)).toBe(20000);
+      });
+
+      it('지난해 달에 넣을 수 있는 금액도 그 해 단가까지다', async () => {
+        const id = matched({ amount: 10000, transactionDate: january });
+
+        const res = await confirm(id, lastDecember);
+
+        expect(res.statusCode).toBe(200);
+        expect(amountsIn(1, 2025, 12)).toEqual([15000, 5000]);
+        expect(fakeDb.record(id)).toMatchObject({
+          nonFeeAmount: 5000,
+          nonFeeKind: 'OVERPAY',
+        });
+      });
+    });
+
+    it('부부 회원 한 명이 나눠 낸 돈도 한 달에 모은다', async () => {
+      fakeDb.addCouple(1, 2);
+      const id = matched({ amount: 5000 });
+
+      const res = await confirm(id, { year: 2026, months: [5] });
+
+      expect(res.statusCode).toBe(200);
+      expect(amountsIn(1, 2026, 5)).toEqual([20000, 5000]);
+    });
+  });
+
+  it('칸의 해 단가가 없으면 거절한다', async () => {
+    const id = matched();
+
+    const res = await confirm(id, { year: 2025, months: [12] });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toBe('2025년 회비 설정이 없습니다');
+    expect(paymentsOf(1)).toEqual([]);
+  });
+
+  it('부부가 함께 낸 입금은 회원마다 부부 몫까지 넣고 남는 금액을 초과로 남긴다', async () => {
+    const id = matched({ memberIds: [3, 4], amount: 50000 });
+
+    const res = await confirm(id, { year: 2026, months: [5] });
+
+    expect(res.statusCode).toBe(200);
+    expect(amountsIn(3, 2026, 5)).toEqual([22500]);
+    expect(amountsIn(4, 2026, 5)).toEqual([22500]);
+    expect(fakeDb.record(id)).toMatchObject({
+      nonFeeAmount: 5000,
+      nonFeeKind: 'OVERPAY',
     });
   });
 

@@ -357,7 +357,8 @@ export class ConfirmConflictError extends Error {}
  * 판정(계획)은 트랜잭션 밖에서 읽은 데이터로 했으므로, 저장하기 전에 두 가지를 다시 본다.
  * 어긋나면 던지고, 트랜잭션이 되돌려져 납부가 두 번 생기지 않는다.
  *  1) 이 입금이 아직 매칭됨인지 — 다른 요청이 같은 건을 먼저 확정했을 수 있다.
- *  2) 그 회원의 그 달이 아직 비어 있는지 — 다른 입금이 같은 달을 먼저 확정했을 수 있다.
+ *  2) 그 회원의 그 달이 아직 비어 있는지 (채우는 확정이면 연납이 없고 한도 안인지)
+ *     — 다른 입금이 같은 달을 먼저 확정했을 수 있다.
  *     같은 회원·같은 달의 납부를 DB가 막지 않으므로(부족분을 채우는 두 번째 납부를 허용),
  *     회원 행을 잠가 같은 회원의 확정이 한 번에 하나씩만 지나가게 한 뒤 다시 읽는다.
  */
@@ -369,14 +370,31 @@ export async function applyPlan(
     selections: YM[];
     resolve: ResolveResult;
     confirmedById: number;
-    /** 있으면 단가 대신 이 금액을 모든 회원·달에 고르게 나눈다 (부족 입금) */
+    /** 있으면 단가 대신 이 금액을 모든 회원·달에 고르게 나눈다 (연납을 12개월이 아닌 달 수로 확정) */
     distributeAmount?: number;
     /** 앞서 덜 낸 달에 나머지를 채우는 확정인지. 그때만 이미 납부가 있는 달에 더 둘 수 있다 */
     allowTopUp?: boolean;
+    /**
+     * 칸별 금액 (회원 우선, 달은 이른 순). 있으면 단가·`distributeAmount` 대신 이 금액을 쓰고 월납으로 기록한다.
+     * 0원인 칸은 만들지 않는다.
+     */
+    amounts?: number[];
+    /**
+     * 칸별 같은 달 한도 (`amounts`와 같은 순서). 값이 없는 칸은 그 회원의 `resolve.perMemberPerMonth`다.
+     * 일반 단가가 해마다 다를 수 있어 회원이 아니라 칸마다 둔다.
+     */
+    topUpLimits?: number[];
   }
 ): Promise<void> {
-  const { recordId, memberIds, resolve, confirmedById, distributeAmount } =
-    params;
+  const {
+    recordId,
+    memberIds,
+    resolve,
+    confirmedById,
+    distributeAmount,
+    amounts,
+    topUpLimits,
+  } = params;
   const selections = [...params.selections].sort(
     (a, b) => monthIndex(a) - monthIndex(b)
   );
@@ -402,7 +420,13 @@ export async function applyPlan(
       clubMemberId: { in: memberIds },
       year: { in: [...new Set(selections.map((ym) => ym.year))] },
     },
-    select: { clubMemberId: true, year: true, month: true, amount: true },
+    select: {
+      clubMemberId: true,
+      year: true,
+      month: true,
+      amount: true,
+      period: true,
+    },
   });
   const paidSoFar = (memberId: number, ym: YM) =>
     existing.filter(
@@ -416,19 +440,24 @@ export async function applyPlan(
     distributeAmount === undefined
       ? null
       : splitEvenly(distributeAmount, memberIds.length * selections.length);
-  let slot = 0;
   for (let i = 0; i < memberIds.length; i++) {
     for (let s = 0; s < selections.length; s++) {
-      const amount = evenShares
-        ? evenShares[slot]
-        : resolve.perMemberPerMonth[i] +
-          (s === 0 ? resolve.firstMonthExtraPerMember[i] : 0);
+      const slot = i * selections.length + s;
+      const amount = amounts
+        ? (amounts[slot] ?? 0)
+        : evenShares
+          ? evenShares[slot]
+          : resolve.perMemberPerMonth[i] +
+            (s === 0 ? resolve.firstMonthExtraPerMember[i] : 0);
+      if (amount === 0) continue;
 
       const already = paidSoFar(memberIds[i], selections[s]);
+      // 연납 달은 채우지 않는다 (금액을 비교하지 않는 달이다)
       const fillsShortfall =
         params.allowTopUp === true &&
+        already.every((paid) => paid.period !== 'ANNUAL') &&
         already.reduce((sum, paid) => sum + paid.amount, 0) + amount <=
-          resolve.perMemberPerMonth[i];
+          (topUpLimits?.[slot] ?? resolve.perMemberPerMonth[i]);
       if (already.length > 0 && !fillsShortfall) {
         throw new ConfirmConflictError(
           `그사이 이미 납부된 월이 있습니다: ${selections[s].year}년 ${selections[s].month}월`
@@ -442,12 +471,11 @@ export async function applyPlan(
           year: selections[s].year,
           month: selections[s].month,
           amount,
-          // 고르게 나눈 금액은 연납 단가가 아니다
-          period: evenShares ? 'MONTHLY' : resolve.period,
+          // 칸별로 정하거나 고르게 나눈 금액은 연납 단가가 아니다
+          period: amounts || evenShares ? 'MONTHLY' : resolve.period,
           confirmedById,
         },
       });
-      slot += 1;
     }
   }
 }
