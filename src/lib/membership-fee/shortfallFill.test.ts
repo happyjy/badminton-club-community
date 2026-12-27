@@ -1,5 +1,8 @@
 import { describe, expect, it } from '@jest/globals';
 
+import { loadPlannerContext } from './confirmPlanner';
+import { buildMemberYearStatus } from './memberYearStatus';
+import { loadMemberYearData } from './memberYearStatusLoader';
 import { shortfallMonths } from './shortfallFill';
 
 import type { PaidMonth } from './confirmPlanner';
@@ -132,5 +135,92 @@ describe('shortfallMonths', () => {
     const context = ctx([ym(2026, 5, 20000), { year: 2026, month: 5 }]);
 
     expect(shortfallMonths(context, 1)).toEqual([]);
+  });
+});
+
+describe('shortfallMonths — 회비 현황의 부족 칸과 대조', () => {
+  it('같은 납부를 넣으면 현황표의 부족 칸과 같은 달·같은 금액을 부족으로 본다', async () => {
+    const payment = (month: number, amount: number, period = 'MONTHLY') => ({
+      clubMemberId: 1,
+      year: 2026,
+      month,
+      amount,
+      period,
+      paymentRecordId: `r${month}`,
+    });
+    // 1번 회원: 6월 면제, 7월 휴회
+    const fakePrisma = {
+      clubMember: {
+        findMany: async () => [
+          {
+            id: 1,
+            userId: 11,
+            name: '가나다',
+            status: 'APPROVED',
+            feeObligationStartAt: start,
+            leftAt: null,
+            position: null,
+            positionOrder: null,
+          },
+        ],
+      },
+      feeType: {
+        findMany: async () => [
+          {
+            name: '일반',
+            rates: [
+              { year: 2026, period: 'MONTHLY', amount: 25000 },
+              { year: 2026, period: 'ANNUAL', amount: 275000 },
+            ],
+          },
+        ],
+      },
+      coupleHistory: { findMany: async () => [] },
+      coupleGroup: { findMany: async () => [] },
+      paymentRecord: { findMany: async () => [] },
+      feeExemption: {
+        findMany: async () => [
+          { clubMemberId: 1, year: 2026, startMonth: 6, endMonth: 6 },
+        ],
+      },
+      memberLeave: {
+        findMany: async () => [
+          {
+            clubMemberId: 1,
+            startYear: 2026,
+            startMonth: 7,
+            endYear: 2026,
+            endMonth: 7,
+            reason: null,
+          },
+        ],
+      },
+      membershipPayment: {
+        findMany: async () => [
+          payment(2, 20000), // 월납 부족
+          payment(3, 25000), // 완납
+          payment(4, 15000), // 두 번 나눠 냈지만 모자람
+          payment(4, 7000),
+          payment(5, 22916, 'ANNUAL'), // 연납
+          payment(6, 10000), // 면제 달
+          payment(7, 10000), // 휴회 달
+          payment(8, 30000), // 더 낸 달
+        ],
+      },
+    };
+
+    const data = await loadMemberYearData(fakePrisma as never, 1, 2026);
+    const table = buildMemberYearStatus(
+      2026,
+      data.members[0],
+      new Date(2026, 11, 31)
+    ).shortfalls;
+    const planner = await loadPlannerContext(fakePrisma as never, 1);
+    const suggested = Object.fromEntries(
+      shortfallMonths(planner, 1).map((s) => [s.ym.month, s.remaining])
+    );
+
+    expect(table).toEqual({ 2: 5000, 4: 3000 });
+    expect(suggested).toEqual(table);
   });
 });

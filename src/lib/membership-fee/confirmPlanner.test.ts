@@ -319,6 +319,24 @@ describe('planRecord', () => {
       expect(plan.amounts).toEqual([5000, 25000]);
     });
 
+    it('다음 달이 거래월보다 멀면 평소 배정처럼 선납이 맞는지 확인하게 한다', () => {
+      // 5월이 5,000원 모자라고 6~11월은 이미 냈다
+      const context = shortInMay();
+      context.paidByMember.set(1, [
+        ...context.paidByMember.get(1)!,
+        ...in2026(6, 7, 8, 9, 10, 11),
+      ]);
+
+      const plan = planRecord(context, deposit({ amount: 30000 }));
+
+      expect(plan.selections).toEqual([ym(2026, 5), ym(2026, 12)]);
+      expect(plan.amounts).toEqual([5000, 25000]);
+      expect(plan.reviewReasons).toEqual([
+        '2026년 12월분부터 배정됨 — 그 앞 달은 이미 납부. 선납이 맞는지 확인',
+      ]);
+      expect(plan.needsReview).toBe(true);
+    });
+
     it('부족한 달 뒤에 빈 의무월이 모자라면 그 사유를 단다', () => {
       const context = shortInMay();
       // 6월~다음 해 12월이 모두 납부돼 있다

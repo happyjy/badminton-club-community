@@ -1,6 +1,10 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { type ExpectationContext, monthExpectation } from './expectedAmount';
+import {
+  type ExpectationContext,
+  monthExpectation,
+  monthShortfall,
+} from './expectedAmount';
 
 const RATES = {
   regularMonthly: 25000,
@@ -149,5 +153,28 @@ describe('monthExpectation', () => {
     expect(monthExpectation(ctx({ coupleMonthly: 45001 }), 1, JUN)?.due).toBe(
       22500
     );
+  });
+});
+
+describe('monthShortfall', () => {
+  it('월납 합이 내야 할 금액보다 적으면 남은 금액이다', () => {
+    expect(
+      monthShortfall({ monthlySum: 20000, hasAnnual: false, due: 25000 })
+    ).toBe(5000);
+  });
+
+  it('내야 할 금액 이상이면 부족이 아니다', () => {
+    expect(
+      monthShortfall({ monthlySum: 25000, hasAnnual: false, due: 25000 })
+    ).toBeNull();
+    expect(
+      monthShortfall({ monthlySum: 30000, hasAnnual: false, due: 25000 })
+    ).toBeNull();
+  });
+
+  it('연납이 있는 달은 금액과 상관없이 부족이 아니다', () => {
+    expect(
+      monthShortfall({ monthlySum: 0, hasAnnual: true, due: 25000 })
+    ).toBeNull();
   });
 });

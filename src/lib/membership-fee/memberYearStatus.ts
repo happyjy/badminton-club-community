@@ -1,5 +1,6 @@
 import type { MemberPaymentStatus } from '@/types/membership-fee.types';
 
+import { monthShortfall } from './expectedAmount';
 import {
   getFirstObligationMonth,
   getObligationMonths,
@@ -126,9 +127,11 @@ export function buildMemberYearStatus(
   const shortfallOf = (month: number): number | null => {
     const due = member.dueByMonth?.get(month);
     if (due == null || !paidMonths.has(month)) return null;
-    if (member.annualPaidMonths?.has(month)) return null;
-    const paid = member.monthlyPaidAmounts?.get(month) ?? 0;
-    return paid < due ? due - paid : null;
+    return monthShortfall({
+      monthlySum: member.monthlyPaidAmounts?.get(month) ?? 0,
+      hasAnnual: member.annualPaidMonths?.has(month) ?? false,
+      due,
+    });
   };
 
   const payments: Record<number, boolean> = {};

@@ -292,7 +292,7 @@ export function planRecord(ctx: PlannerContext, input: PlanInput): RecordPlan {
           feeAmount,
           period: resolve.period,
           rate: picked.rates.regularMonthly,
-          lastYear: txYear + 1,
+          txDate: input.transactionDate,
         })
       : null;
   const filling = fill?.kind === 'fill' ? fill : null;

@@ -1,6 +1,12 @@
 import { isMonthExempt } from './exemption';
-import { type ExpectationContext, monthExpectation } from './expectedAmount';
+import {
+  type ExpectationContext,
+  monthExpectation,
+  monthShortfall,
+} from './expectedAmount';
 import { isMonthObligated } from './feeObligation';
+import { kstYearMonth } from './kst';
+import { prepayCheckReason } from './monthAssigner';
 
 import type { PaidMonth } from './confirmPlanner';
 
@@ -41,7 +47,8 @@ function isObligated(ctx: ShortfallContext, memberId: number, ym: YM) {
 
 /**
  * 월납 합이 내야 할 금액(`due`)보다 적은 달을 이른 달부터 돌려준다.
- * 연납이 있는 달, 의무가 없는 달, 면제인 달은 뺀다.
+ * 금액 규칙(연납 달은 완납, 월납 합 < due면 부족)은 회비 현황과 같은 `monthShortfall`이다.
+ * 의무가 없는 달, 면제인 달은 뺀다.
  * 금액을 모르는 납부가 있는 달도 뺀다 (얼마를 냈는지 모르면 부족이라고 할 수 없다).
  */
 export function shortfallMonths(
@@ -50,20 +57,19 @@ export function shortfallMonths(
 ): ShortfallMonth[] {
   const byMonth = new Map<
     number,
-    { ym: YM; monthly: number; comparable: boolean }
+    { ym: YM; monthly: number; hasAnnual: boolean; amountKnown: boolean }
   >();
   for (const paid of ctx.paidByMember.get(memberId) ?? []) {
     const key = monthIndex(paid);
     const entry = byMonth.get(key) ?? {
       ym: { year: paid.year, month: paid.month },
       monthly: 0,
-      comparable: true,
+      hasAnnual: false,
+      amountKnown: true,
     };
-    if (paid.period === 'ANNUAL' || paid.amount == null) {
-      entry.comparable = false;
-    } else {
-      entry.monthly += paid.amount;
-    }
+    if (paid.period === 'ANNUAL') entry.hasAnnual = true;
+    else if (paid.amount == null) entry.amountKnown = false;
+    else entry.monthly += paid.amount;
     byMonth.set(key, entry);
   }
 
@@ -71,17 +77,20 @@ export function shortfallMonths(
   const months = [...byMonth.values()].sort(
     (a, b) => monthIndex(a.ym) - monthIndex(b.ym)
   );
-  for (const { ym, monthly, comparable } of months) {
-    if (!comparable || !isObligated(ctx, memberId, ym)) continue;
+  for (const { ym, monthly, hasAnnual, amountKnown } of months) {
+    if (!amountKnown || !isObligated(ctx, memberId, ym)) continue;
     if (isMonthExempt(ctx.exemptionsByMember.get(memberId), ym.year, ym.month))
       continue;
     const expectation = monthExpectation(ctx, memberId, ym);
-    if (!expectation || monthly >= expectation.due) continue;
-    result.push({
-      ym,
-      remaining: expectation.due - monthly,
-      cap: expectation.cap,
+    if (!expectation) continue;
+    const remaining = monthShortfall({
+      monthlySum: monthly,
+      hasAnnual,
+      due: expectation.due,
     });
+    if (remaining != null) {
+      result.push({ ym, remaining, cap: expectation.cap });
+    }
   }
   return result;
 }
@@ -132,11 +141,11 @@ export type ShortfallFillPlan =
  * - 입금 = 남은 금액: `S`에 넣는다.
  * - 입금 < 남은 금액: `S`에 넣고 덜 채운다는 검토 사유를 단다.
  * - 입금 = 남은 금액 + 단가 × k: `S`를 채우고 그다음 빈 의무월 k개에 단가씩 넣는다.
+ *   그 첫 달이 거래월보다 멀면 평소 배정(`assignMonths`)과 같이 선납이 맞는지 확인하게 한다.
  * - 그 밖: 채우지 않고 `S`가 부족하다는 안내만 돌려준다 (배정은 지금 규칙대로).
  *   연납 금액(`period = 'ANNUAL'`)은 위 셋에 맞아도 연납으로 두고 안내만 한다.
  *
- * `rate`는 거래일 해의 일반 월 단가, `lastYear`는 빈 의무월을 찾는 마지막 해다
- * (`assignMonths`와 같이 거래일의 다음 해까지).
+ * `rate`는 거래일 해의 일반 월 단가다. 빈 의무월은 `assignMonths`와 같이 거래일의 다음 해까지 찾는다.
  */
 export function planShortfallFill(
   ctx: ShortfallContext,
@@ -145,10 +154,10 @@ export function planShortfallFill(
     feeAmount: number;
     period: 'MONTHLY' | 'ANNUAL';
     rate: number;
-    lastYear: number;
+    txDate: Date;
   }
 ): ShortfallFillPlan | null {
-  const { memberId, feeAmount, period, rate, lastYear } = params;
+  const { memberId, feeAmount, period, rate, txDate } = params;
   // 회비가 0원인 건(전부 회비가 아닌 금액)은 채울 돈이 없다
   if (feeAmount <= 0) return null;
   const [target] = shortfallMonths(ctx, memberId);
@@ -178,16 +187,20 @@ export function planShortfallFill(
   const rest = feeAmount - remaining;
   if (rate > 0 && rest % rate === 0) {
     const k = rest / rate;
+    const lastYear = kstYearMonth(txDate).year + 1;
     const next = emptyObligatedMonthsAfter(ctx, memberId, ym, k, lastYear);
+    const reviewReasons: string[] = [];
+    if (next.length < k) {
+      reviewReasons.push(`배정할 의무월이 ${k - next.length}개월 모자람`);
+    }
+    const prepay = next.length > 0 ? prepayCheckReason(next[0], txDate) : null;
+    if (prepay) reviewReasons.push(prepay);
     return {
       kind: 'fill',
       target,
       selections: [ym, ...next],
       amounts: [remaining, ...next.map(() => rate)],
-      reviewReasons:
-        next.length < k
-          ? [`배정할 의무월이 ${k - next.length}개월 모자람`]
-          : [],
+      reviewReasons,
     };
   }
 

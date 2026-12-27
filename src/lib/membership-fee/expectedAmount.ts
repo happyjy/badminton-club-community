@@ -69,3 +69,17 @@ export function monthExpectation(
       }
     : { due: regularMonthly, cap: regularMonthly, isCoupleShare: false };
 }
+
+/**
+ * 한 칸이 부족이면 남은 금액(`due − 월납 합`), 아니면 null.
+ * 회비 현황의 부족 칸(`buildMemberYearStatus`)과 입금 추천의 부족한 달(`shortfallMonths`)이 함께 쓴다.
+ * 연납이 있는 달은 금액과 상관없이 완납이다. 의무·면제·휴회는 부르는 쪽이 거른다.
+ */
+export function monthShortfall(input: {
+  monthlySum: number;
+  hasAnnual: boolean;
+  due: number;
+}): number | null {
+  if (input.hasAnnual) return null;
+  return input.monthlySum < input.due ? input.due - input.monthlySum : null;
+}
