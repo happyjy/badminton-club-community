@@ -13,6 +13,7 @@ import {
 /** 칸의 색 (ARGB). 아직 오지 않은 달(FUTURE)은 칠하지 않는다 */
 export const CELL_FILL: Record<Exclude<CellStatus, 'FUTURE'>, string> = {
   PAID: 'FFFFF2CC',
+  PARTIAL: 'FFF4B183',
   UNPAID: 'FFCC3300',
   EXEMPT: 'FF2E75B6',
   LEAVE: 'FF548235',
@@ -32,6 +33,7 @@ export const FEE_STATUS_LEGEND: {
 }[] = [
   { label: '완납', status: 'PAID' },
   { label: '미납', status: 'UNPAID' },
+  { label: '부족', status: 'PARTIAL' },
   { label: '면제', status: 'EXEMPT' },
   { label: '병가', status: 'LEAVE' },
   { label: '해당없음', status: 'NONE' },

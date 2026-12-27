@@ -58,13 +58,14 @@ describe('buildFeeStatusWorkbook', () => {
 
     const legend = sheet.getRow(3);
     expect(
-      [6, 8, 10, 12, 14].map((column) => legend.getCell(column).value)
-    ).toEqual(['완납', '미납', '면제', '병가', '해당없음']);
+      [4, 6, 8, 10, 12, 14].map((column) => legend.getCell(column).value)
+    ).toEqual(['완납', '미납', '부족', '면제', '병가', '해당없음']);
     expect(
-      [7, 9, 11, 13, 15].map((column) => fillOf(legend.getCell(column)))
+      [5, 7, 9, 11, 13, 15].map((column) => fillOf(legend.getCell(column)))
     ).toEqual([
       CELL_FILL.PAID,
       CELL_FILL.UNPAID,
+      CELL_FILL.PARTIAL,
       CELL_FILL.EXEMPT,
       CELL_FILL.LEAVE,
       CELL_FILL.NONE,

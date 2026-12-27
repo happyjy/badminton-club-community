@@ -290,6 +290,8 @@ export interface MemberPaymentStatus {
   leftMonth?: number;
   /** 탈퇴일 (YYYY.MM 형식) */
   leftAtFormatted?: string | null;
+  /** 부족한 달 → 남은 금액 */
+  shortfalls?: Record<number, number>;
 }
 
 // 월별 통계
