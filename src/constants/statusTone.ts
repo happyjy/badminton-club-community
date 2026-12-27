@@ -58,7 +58,7 @@ const TONES: Record<StatusDomain, Record<string, Tone>> = {
     ERROR: 'negative',
     SKIPPED: 'neutral',
   },
-  // 납부 이력의 한 달 칸 (memberYearStatus의 CellStatus). 낸 달과 미납만 색을 준다.
+  // 납부 이력의 한 달 칸 (memberYearStatus의 CellStatus). 낸 달·덜 낸 달(PARTIAL)·미납만 색을 준다.
   feeMonth: {
     PAID: 'positive',
     PARTIAL: 'warning',
