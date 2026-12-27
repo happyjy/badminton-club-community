@@ -114,6 +114,33 @@ describe('resolveFeeAmount', () => {
     });
   });
 
+  it('배우자가 거래월에 면제면 부부 몫은 부족이다', () => {
+    const args = {
+      ...input([1], 22500),
+      exemptionsByMember: new Map([
+        [2, [{ year: 2026, startMonth: 5, endMonth: 5 }]],
+      ]),
+    };
+
+    expect(resolveFeeAmount(args)).toMatchObject({
+      shortfall: true,
+      totalPerMonth: 25000,
+    });
+  });
+
+  it('배우자의 의무가 거래월 다음에 시작하면 부부 몫은 부족이다', () => {
+    const args = input([1], 22500);
+    args.memberStartAtMap = new Map([
+      [1, start],
+      [2, new Date(2026, 5, 1)],
+    ]);
+
+    expect(resolveFeeAmount(args)).toMatchObject({
+      shortfall: true,
+      totalPerMonth: 25000,
+    });
+  });
+
   it('부부 회원 한 명의 45,000원은 지금처럼 1개월과 초과 20,000원이다', () => {
     expect(resolveFeeAmount(input([1], 45000))).toMatchObject({
       perMemberPerMonth: [25000],

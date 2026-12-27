@@ -1,4 +1,5 @@
 import { type CoupleHistoryRow, wasCoupleAt } from './coupleHistory';
+import { type ExemptionPeriod, isMonthExempt } from './exemption';
 import { isMonthObligated, type LeavePeriod } from './feeObligation';
 import { kstYearMonth } from './kst';
 
@@ -27,6 +28,8 @@ export interface ResolveInput {
   memberStartAtMap: Map<number, Date | null>;
   memberLeftAtMap: Map<number, Date | null>;
   leaveMap: Map<number, LeavePeriod[]>;
+  /** 회원별 면제 기간. 없으면 면제를 보지 않는다 */
+  exemptionsByMember?: Map<number, ExemptionPeriod[]>;
   rates: FeeRateSettings;
 }
 
@@ -95,7 +98,7 @@ function isCouplePayment(input: ResolveInput): boolean {
 /**
  * 부부 회원 한 명만 매칭됐고 배우자도 거래월에 의무일 때의 부부 몫(세대 단가의 반).
  * 그 밖에는 null이다. 셀의 내야 할 금액이 이 몫이 되는 달과 같은 조건이다.
- * (배우자의 면제는 입력에 없어 보지 않는다.)
+ * 배우자가 그 달 면제여도 null이다.
  */
 function coupleShareOfSingle(input: ResolveInput): number | null {
   if (input.memberIds.length !== 1) return null;
@@ -103,6 +106,9 @@ function coupleShareOfSingle(input: ResolveInput): number | null {
   const atTx = wasCoupleAt(id, input.txDate, input.coupleHistories);
   if (!atTx.isCouple || atTx.partnerId == null) return null;
   if (!isObligatedAtTx(atTx.partnerId, input)) return null;
+  const { year, month } = kstYearMonth(input.txDate);
+  if (isMonthExempt(input.exemptionsByMember?.get(atTx.partnerId), year, month))
+    return null;
   return Math.floor(input.rates.coupleMonthly / 2);
 }
 

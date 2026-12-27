@@ -261,6 +261,7 @@ export function planRecord(ctx: PlannerContext, input: PlanInput): RecordPlan {
     memberStartAtMap: ctx.memberStartAtMap,
     memberLeftAtMap: ctx.memberLeftAtMap,
     leaveMap: ctx.leaveMap,
+    exemptionsByMember: ctx.exemptionsByMember,
     rates: picked.rates,
   });
   if (resolve.totalPerMonth <= 0) {
