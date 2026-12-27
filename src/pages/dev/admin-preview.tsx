@@ -407,6 +407,39 @@ const FEE_RECORD_CASES = [
     suggestedStartMonth: { year: 2026, month: 6 },
   },
   {
+    // 앞서 덜 낸 달을 채우는 건: 그 달이 골라져 있고 채울 금액을 알린다
+    ...FEE_RECORDS[1],
+    id: 'case-fill',
+    depositorName: '가나다',
+    amount: 5000,
+    status: 'MATCHED',
+    suggestedSelections: [{ year: 2026, month: 8 }],
+    partialPaidMonth: { year: 2026, month: 8 },
+    partialRemaining: 5000,
+    monthlyCap: 25000,
+  },
+  {
+    // 부족 안내가 붙은 건: 확정을 막지 않고 납부월 아래에 보인다
+    ...FEE_RECORDS[1],
+    id: 'case-notice',
+    depositorName: '이나래',
+    amount: 25000,
+    status: 'MATCHED',
+    suggestedSelections: [{ year: 2026, month: 9 }],
+    notices: ['2026년 5월 부족 5,000원이 남아 있음'],
+    monthlyCap: 25000,
+  },
+  {
+    // 한 달 한도보다 많이 들어온 건: 확정 버튼 위에 입금 건에 남는 금액을 알린다
+    ...FEE_RECORDS[1],
+    id: 'case-overpay',
+    depositorName: '김가온',
+    amount: 30000,
+    status: 'MATCHED',
+    suggestedSelections: [{ year: 2026, month: 9 }],
+    monthlyCap: 25000,
+  },
+  {
     ...FEE_RECORDS[1],
     id: 'case-split',
     depositorName: '이다온',

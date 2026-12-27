@@ -90,7 +90,7 @@ export function formatTransactionDate(date: Date | string): string {
   return new Date(date).toLocaleDateString('ko-KR');
 }
 
-const won = (amount: number) => `${amount.toLocaleString('ko-KR')}원`;
+export const won = (amount: number) => `${amount.toLocaleString('ko-KR')}원`;
 
 /**
  * 입금액. 회비가 아닌 금액을 뗐으면 "회비 25,000원 + 가입비 100,000원"처럼 나눠 적는다.
@@ -123,4 +123,32 @@ export function formatYearMonths(months: YearMonth[]): string {
   return groupSelectionsByYear(months)
     .map(({ year, months: list }) => `${year}년 ${list.join(', ')}월`)
     .join(' / ');
+}
+
+/**
+ * 고른 달에 넣고도 입금 건에 남는 금액. 알 수 없거나 남지 않으면 null.
+ * 부족분을 채우는 달은 남은 금액으로, 나머지 달은 한 달 한도로 센다.
+ * 서버는 회비가 아닌 금액이 없는 건만 남은 금액을 초과로 기록하므로 그때만 알린다.
+ */
+export function leftoverAfterSelections(
+  record: PaymentRecord,
+  selections: YearMonthSelection[]
+): number | null {
+  const cap = record.monthlyCap;
+  if (cap == null || record.nonFeeAmount !== 0) return null;
+  const partial = record.partialPaidMonth;
+  const filled = partial ? partial.year * 12 + partial.month : null;
+  const used = selections.reduce(
+    (sum, { year, months }) =>
+      sum +
+      months.reduce(
+        (acc, month) =>
+          acc +
+          (year * 12 + month === filled ? (record.partialRemaining ?? 0) : cap),
+        0
+      ),
+    0
+  );
+  const leftover = record.amount - used;
+  return leftover > 0 ? leftover : null;
 }

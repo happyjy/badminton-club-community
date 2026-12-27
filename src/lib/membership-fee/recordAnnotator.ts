@@ -4,6 +4,8 @@ import {
   type PlannerContext,
 } from './confirmPlanner';
 import { explainNextObligatedMonth } from './feeObligation';
+import { ratesForYear } from './feeRates';
+import { kstYearMonth } from './kst';
 import { parseStoredMonthHints } from './monthHintParser';
 import {
   isBulkConfirmable,
@@ -59,6 +61,8 @@ export interface RecordAnnotation {
   partialRemaining: number | null;
   /** 검토로 만들지 않는 안내 (예: 남아 있는 부족분) */
   notices: string[];
+  /** 매칭 회원이 한 달에 낼 수 있는 한도의 합 (거래 연도 단가). 연납·처리한 건·단가 없음은 null */
+  monthlyCap: number | null;
 }
 
 /** 아직 확정·건너뜀 처리하지 않아 판정이 필요한 상태 */
@@ -128,6 +132,24 @@ function lastPaidAndNext(
   return { lastPaidYearMonth, nextSuggestedYearMonth, nextSuggestedReasons };
 }
 
+/** 이 건의 매칭 회원이 한 달에 낼 수 있는 한도의 합. 화면이 초과 금액을 셈하는 데 쓴다 */
+function monthlyCapOf(
+  ctx: PlannerContext,
+  transactionDate: Date,
+  plan: ReturnType<typeof planRecord>,
+  memberIds: number[]
+): number | null {
+  if (plan.resolve.period === 'ANNUAL') return null;
+  if (plan.resolve.isCoupleRate) {
+    return plan.resolve.perMemberPerMonth.reduce((sum, v) => sum + v, 0);
+  }
+  const picked = ratesForYear(
+    ctx,
+    kstYearMonth(new Date(transactionDate)).year
+  );
+  return picked ? memberIds.length * picked.rates.regularMonthly : null;
+}
+
 /**
  * 입금 내역마다 판정 결과를 붙인다. 돌려주는 순서는 넘겨받은 순서와 같다.
  *
@@ -166,6 +188,7 @@ export function attachPlans<T extends AnnotatableRecord>(
       partialPaidMonth: null,
       partialRemaining: null,
       notices: [],
+      monthlyCap: null,
     };
 
     const isOpenFee =
@@ -205,6 +228,12 @@ export function attachPlans<T extends AnnotatableRecord>(
       partialPaidMonth: plan.partialPaidMonth,
       partialRemaining: plan.partialRemaining,
       notices: plan.notices,
+      monthlyCap: monthlyCapOf(
+        planning,
+        record.transactionDate,
+        plan,
+        memberIds
+      ),
     };
 
     // 검토가 필요한 건은 일괄 확정에서 빠지므로 달을 차지하지 않는다.

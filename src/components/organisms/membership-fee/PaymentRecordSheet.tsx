@@ -20,9 +20,11 @@ import {
   getNextMonth,
   getRecordMemberIds,
   groupSelectionsByYear,
+  leftoverAfterSelections,
   NON_FEE_KIND_LABEL,
   PAYMENT_KIND_LABEL,
   PaymentRecordMember,
+  won,
   YearMonthSelection,
 } from '@/components/organisms/membership-fee/paymentRecordDisplay';
 import { Sheet } from '@/components/organisms/sheet/Sheet';
@@ -202,6 +204,12 @@ function RecordSheet({
   const showHintChoice = hinted.length > 0 && !sameMonths(hinted, assigned);
   const hintSource = record.monthHints?.source === 'memo' ? '메모' : '입금자명';
 
+  // 기본 선택이 이미 부족분 채우기이면 같은 일을 하는 버튼은 숨긴다
+  const showFillButton =
+    record.partialPaidMonth != null &&
+    !sameMonths(assigned, [record.partialPaidMonth]);
+  const leftover = leftoverAfterSelections(record, selections);
+
   const nonFeeAmount = Number(nonFeeAmountInput) || 0;
   const applyNonFeeAmount = () =>
     onUpdateRecord(record.id, {
@@ -286,33 +294,40 @@ function RecordSheet({
         </Button>
       ) : undefined
     ) : (
-      <div className="flex gap-2">
-        <Button
-          type="button"
-          variant="secondary"
-          className="flex-1"
-          disabled={isUpdating}
-          onClick={run(() => onSkip(record.id))}
-        >
-          건너뛰기
-        </Button>
-        {hasMember && (
+      <div className="space-y-2">
+        {hasMember && isFee && leftover !== null && (
+          <p className="text-footnote text-secondary">
+            {`초과 ${won(leftover)}은 입금 건에 남습니다`}
+          </p>
+        )}
+        <div className="flex gap-2">
           <Button
             type="button"
+            variant="secondary"
             className="flex-1"
-            disabled={
-              totalMonthsCount === 0 || isUpdating || addMonths.length > 0
-            }
-            title={
-              addMonths.length > 0
-                ? '선택한 연도·월을 먼저 [추가]해주세요'
-                : undefined
-            }
-            onClick={run(() => onConfirm(record.id, selections))}
+            disabled={isUpdating}
+            onClick={run(() => onSkip(record.id))}
           >
-            확정
+            건너뛰기
           </Button>
-        )}
+          {hasMember && (
+            <Button
+              type="button"
+              className="flex-1"
+              disabled={
+                totalMonthsCount === 0 || isUpdating || addMonths.length > 0
+              }
+              title={
+                addMonths.length > 0
+                  ? '선택한 연도·월을 먼저 [추가]해주세요'
+                  : undefined
+              }
+              onClick={run(() => onConfirm(record.id, selections))}
+            >
+              확정
+            </Button>
+          )}
+        </div>
       </div>
     );
 
@@ -422,8 +437,14 @@ function RecordSheet({
           <section aria-label="납부월" className="space-y-2">
             <h3 className="text-footnote font-medium text-secondary">납부월</h3>
 
+            {record.partialPaidMonth && record.partialRemaining != null && (
+              <p className="text-footnote text-primary">
+                {`${record.partialPaidMonth.year}년 ${record.partialPaidMonth.month}월 부족 ${won(record.partialRemaining)}을 채웁니다`}
+              </p>
+            )}
+
             {(showHintChoice ||
-              record.partialPaidMonth ||
+              showFillButton ||
               record.suggestedStartMonth) && (
               <div className="flex flex-wrap gap-1">
                 {showHintChoice && (
@@ -452,7 +473,7 @@ function RecordSheet({
                     {`밀린 달부터: ${formatYearMonths(assigned)}`}
                   </Button>
                 )}
-                {record.partialPaidMonth && (
+                {showFillButton && (
                   <Button
                     type="button"
                     variant="secondary"
@@ -464,7 +485,7 @@ function RecordSheet({
                       setAddMonths([]);
                     }}
                   >
-                    {`${formatYearMonths([record.partialPaidMonth])} 부족분 채우기`}
+                    {`${formatYearMonths([record.partialPaidMonth!])} 부족분 채우기`}
                   </Button>
                 )}
                 {record.suggestedStartMonth && (
@@ -566,6 +587,11 @@ function RecordSheet({
                 {`선택한 ${addYear}년 ${addMonths.join(', ')}월을 위 [＋] 버튼으로 추가한 뒤 확정해주세요.`}
               </p>
             )}
+            {(record.notices ?? []).map((notice) => (
+              <p key={notice} className="text-caption text-secondary">
+                {notice}
+              </p>
+            ))}
           </section>
         )}
 

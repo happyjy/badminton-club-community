@@ -165,6 +165,8 @@ export interface PaymentRecord {
   partialRemaining?: number | null;
   /** 검토로 만들지 않는 안내 (조회 시점 계산). 일괄 확정을 막지 않는다 */
   notices?: string[];
+  /** 매칭 회원이 한 달에 낼 수 있는 한도의 합. 확정 시트가 초과를 셈한다. 연납·처리한 건은 null */
+  monthlyCap?: number | null;
   createdAt: Date;
   updatedAt: Date;
   matchedMember?: {

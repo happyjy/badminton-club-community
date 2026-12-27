@@ -46,6 +46,74 @@ const record = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('attachPlans', () => {
+  describe('monthlyCap — 한 달에 받을 수 있는 합', () => {
+    const coupleCtx = (): PlannerContext => {
+      const context = ctx();
+      context.coupleHistories = [
+        {
+          clubMemberId: 2,
+          partnerClubMemberId: 3,
+          startedAt: start,
+          endedAt: null,
+        },
+        {
+          clubMemberId: 3,
+          partnerClubMemberId: 2,
+          startedAt: start,
+          endedAt: null,
+        },
+      ];
+      context.coupleGroups = [
+        { members: [{ clubMemberId: 2 }, { clubMemberId: 3 }] },
+      ];
+      context.memberStartAtMap.set(2, start);
+      context.memberStartAtMap.set(3, start);
+      context.memberLeftAtMap.set(2, null);
+      context.memberLeftAtMap.set(3, null);
+      return context;
+    };
+
+    it('일반 회원 한 명은 일반 월 단가다', () => {
+      const [annotated] = attachPlans(ctx(), [record()]);
+      expect(annotated.monthlyCap).toBe(25000);
+    });
+
+    it('일반 회원 두 명은 인원 × 일반 월 단가다', () => {
+      const context = ctx();
+      context.memberStartAtMap.set(4, start);
+      context.memberLeftAtMap.set(4, null);
+      const [annotated] = attachPlans(context, [
+        record({
+          amount: 50000,
+          matchedMemberId: null,
+          matchedMembers: [{ clubMemberId: 1 }, { clubMemberId: 4 }],
+        }),
+      ]);
+      expect(annotated.monthlyCap).toBe(50000);
+    });
+
+    it('부부 단가면 두 사람 몫의 합이다', () => {
+      const [annotated] = attachPlans(coupleCtx(), [
+        record({
+          amount: 45000,
+          matchedMemberId: null,
+          matchedMembers: [{ clubMemberId: 2 }, { clubMemberId: 3 }],
+        }),
+      ]);
+      expect(annotated.monthlyCap).toBe(45000);
+    });
+
+    it('연납이면 null이다', () => {
+      const [annotated] = attachPlans(ctx(), [record({ amount: 275000 })]);
+      expect(annotated.monthlyCap).toBeNull();
+    });
+
+    it('이미 처리한 건은 null이다', () => {
+      const [annotated] = attachPlans(ctx(), [record({ status: 'CONFIRMED' })]);
+      expect(annotated.monthlyCap).toBeNull();
+    });
+  });
+
   it('매칭된 회비 건에 배정할 납부월을 붙인다', () => {
     const [annotated] = attachPlans(ctx(), [record()]);
 
