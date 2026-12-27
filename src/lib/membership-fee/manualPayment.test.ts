@@ -37,30 +37,45 @@ describe('manualPaymentBlockReason', () => {
     const partial = target({
       paidMonths: [{ year: 2026, month: 5, amount: 20000 }],
     });
-    expect(block(partial, 2026, 5, { amount: 5000, cap: 25000 })).toBeNull();
+    expect(
+      block(partial, 2026, 5, { amount: 5000, cap: 25000, due: 25000 })
+    ).toBeNull();
   });
 
   it('한도를 넘으면 더 넣을 수 있는 금액을 알린다', () => {
     const partial = target({
       paidMonths: [{ year: 2026, month: 5, amount: 20000 }],
     });
-    expect(block(partial, 2026, 5, { amount: 10000, cap: 25000 })).toBe(
-      '이 달에 더 넣을 수 있는 금액은 5,000원입니다'
-    );
+    expect(
+      block(partial, 2026, 5, { amount: 10000, cap: 25000, due: 25000 })
+    ).toBe('이 달에 더 넣을 수 있는 금액은 5,000원입니다');
   });
 
   it('한도가 없거나 이미 한도까지 찼으면 지금 문구로 막는다', () => {
     const partial = target({
       paidMonths: [{ year: 2026, month: 5, amount: 20000 }],
     });
-    expect(block(partial, 2026, 5, { amount: 5000, cap: null })).toBe(
-      '이미 납부가 있는 달입니다'
-    );
+    expect(
+      block(partial, 2026, 5, { amount: 5000, cap: null, due: 25000 })
+    ).toBe('이미 납부가 있는 달입니다');
     const full = target({
       paidMonths: [{ year: 2026, month: 5, amount: 25000 }],
     });
-    expect(block(full, 2026, 5, { amount: 1000, cap: 25000 })).toBe(
+    expect(block(full, 2026, 5, { amount: 1000, cap: 25000, due: 25000 })).toBe(
       '이미 납부가 있는 달입니다'
+    );
+  });
+
+  it('부부 몫 달은 완납이면 더 넣을 수 없고, 덜 냈으면 한도까지 넣을 수 있다', () => {
+    const paid = (amount: number) =>
+      target({ paidMonths: [{ year: 2026, month: 5, amount }] });
+    const fill = (amount: number) => ({ amount, cap: 25000, due: 22500 });
+    expect(block(paid(22500), 2026, 5, fill(2500))).toBe(
+      '이미 납부가 있는 달입니다'
+    );
+    expect(block(paid(20000), 2026, 5, fill(5000))).toBeNull();
+    expect(block(paid(20000), 2026, 5, fill(6000))).toBe(
+      '이 달에 더 넣을 수 있는 금액은 5,000원입니다'
     );
   });
 

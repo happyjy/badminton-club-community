@@ -175,6 +175,18 @@ describe('납부 직접 추가', () => {
     expect(fakeDb.state.payments).toHaveLength(1);
   });
 
+  it('부부 몫을 다 낸 달에는 더 넣을 수 없다', async () => {
+    fakeDb.addMember({ id: 2, name: '라마바' });
+    fakeDb.addCouple(1, 2);
+    fakeDb.addPayment({ clubMemberId: 1, year: 2026, month: 5, amount: 22500 });
+
+    const res = await add({ month: 5, amount: 22500 });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toBe('이미 납부가 있는 달입니다');
+    expect(fakeDb.state.payments).toHaveLength(1);
+  });
+
   it('연납이 있는 달에는 더 넣을 수 없다', async () => {
     fakeDb.addPayment({
       clubMemberId: 1,

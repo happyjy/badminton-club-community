@@ -30,15 +30,21 @@ export function manualPaymentBlockReason(
   target: ManualPaymentTarget,
   year: number,
   month: number,
-  fill?: { amount: number; cap: number | null }
+  fill?: { amount: number; cap: number | null; due: number | null }
 ): string | null {
   const paidInMonth = target.paidMonths.filter(
     (paid) => paid.year === year && paid.month === month
   );
   if (paidInMonth.length > 0) {
-    // 부족한 달은 한도(cap)까지 더 넣을 수 있다. 한도가 없거나 이미 찼으면 막는다.
+    // 덜 낸 달(합 < due)에만 한도(cap)까지 더 넣을 수 있다. 완납이거나 기준을 모르면 막는다.
     const sum = paidInMonth.reduce((total, paid) => total + paid.amount, 0);
-    if (!fill || fill.cap == null || fill.cap - sum <= 0) {
+    if (
+      !fill ||
+      fill.cap == null ||
+      fill.due == null ||
+      sum >= fill.due ||
+      fill.cap - sum <= 0
+    ) {
       return '이미 납부가 있는 달입니다';
     }
     if (sum + fill.amount > fill.cap) {

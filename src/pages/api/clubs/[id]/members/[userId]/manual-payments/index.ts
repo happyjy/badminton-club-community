@@ -141,6 +141,7 @@ export default withAuth(async function handler(
           )
             ? null
             : (expected?.cap ?? null),
+          due: expected?.due ?? null,
         }
       );
       if (blocked) throw new ManualPaymentBlocked(blocked);
