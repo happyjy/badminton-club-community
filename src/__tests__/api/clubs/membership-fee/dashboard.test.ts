@@ -35,6 +35,7 @@ interface Member {
   leaveMonths: number[];
   cells: Record<number, string>;
   shortfalls?: Record<number, number>;
+  overpays?: Record<number, number>;
   feeObligationStartMonth: string | null;
   isLeft: boolean;
   leftMonth?: number;
@@ -280,6 +281,134 @@ describe('GET /api/clubs/[id]/membership-fee/dashboard', () => {
       '라마바',
       '마바사',
     ]);
+  });
+
+  describe('처리하지 않은 초과', () => {
+    it('처리하지 않은 초과는 그 입금이 들어간 마지막 달에 실린다', async () => {
+      // 50000원을 5·6월로 확정 (초과 없음)
+      const paid = fakeDb.addRecord({
+        status: 'CONFIRMED',
+        amount: 50000,
+        memberIds: [1],
+      });
+      // 30000원을 5월로 확정 (5000원 초과)
+      const over = fakeDb.addRecord({
+        status: 'CONFIRMED',
+        amount: 30000,
+        nonFeeKind: 'OVERPAY',
+        nonFeeAmount: 5000,
+        memberIds: [3],
+      });
+      fakeDb.addPayment({
+        clubMemberId: 1,
+        year: 2026,
+        month: 5,
+        paymentRecordId: paid,
+      });
+      fakeDb.addPayment({
+        clubMemberId: 1,
+        year: 2026,
+        month: 6,
+        paymentRecordId: paid,
+      });
+      fakeDb.addPayment({
+        clubMemberId: 3,
+        year: 2026,
+        month: 5,
+        paymentRecordId: over,
+      });
+      const { member } = await dashboard();
+
+      expect(member('다라마').overpays).toEqual({ 5: 5000 });
+      expect(member('다라마').cells[5]).toBe('PAID');
+      expect(member('가나다').overpays).toEqual({});
+    });
+
+    it('여러 달에 걸친 입금의 초과는 가장 늦은 달에 실린다', async () => {
+      const rec = fakeDb.addRecord({
+        status: 'CONFIRMED',
+        amount: 55000,
+        nonFeeKind: 'OVERPAY',
+        nonFeeAmount: 5000,
+        memberIds: [1],
+      });
+      for (const month of [5, 6]) {
+        fakeDb.addPayment({
+          clubMemberId: 1,
+          year: 2026,
+          month,
+          paymentRecordId: rec,
+        });
+      }
+      const { member } = await dashboard();
+
+      expect(member('가나다').overpays).toEqual({ 6: 5000 });
+    });
+
+    it('여러 명이 매칭된 입금은 회원 수로 나눠 싣는다', async () => {
+      const rec = fakeDb.addRecord({
+        status: 'CONFIRMED',
+        amount: 55000,
+        nonFeeKind: 'OVERPAY',
+        nonFeeAmount: 5001,
+        memberIds: [3, 4],
+      });
+      for (const clubMemberId of [3, 4]) {
+        fakeDb.addPayment({
+          clubMemberId,
+          year: 2026,
+          month: 5,
+          paymentRecordId: rec,
+        });
+      }
+      const { member } = await dashboard();
+
+      expect(member('다라마').overpays).toEqual({ 5: 2501 });
+      expect(member('라마바').overpays).toEqual({ 5: 2500 });
+    });
+
+    it('마지막 달이 다른 해인 입금은 이 해 표에 싣지 않는다', async () => {
+      const rec = fakeDb.addRecord({
+        status: 'CONFIRMED',
+        amount: 55000,
+        nonFeeKind: 'OVERPAY',
+        nonFeeAmount: 5000,
+        memberIds: [1],
+      });
+      fakeDb.addPayment({
+        clubMemberId: 1,
+        year: 2026,
+        month: 12,
+        paymentRecordId: rec,
+      });
+      fakeDb.addPayment({
+        clubMemberId: 1,
+        year: 2027,
+        month: 1,
+        paymentRecordId: rec,
+      });
+      const { member } = await dashboard();
+
+      expect(member('가나다').overpays).toEqual({});
+    });
+
+    it('확정이 아니거나 초과가 아닌 입금은 싣지 않는다', async () => {
+      const joining = fakeDb.addRecord({
+        status: 'CONFIRMED',
+        nonFeeKind: 'JOINING_FEE',
+        nonFeeAmount: 100000,
+        memberIds: [1],
+      });
+      fakeDb.addPayment({
+        clubMemberId: 1,
+        year: 2026,
+        month: 5,
+        paymentRecordId: joining,
+      });
+      const { member } = await dashboard();
+
+      expect(member('가나다').overpays).toEqual({});
+    });
   });
 
   describe('덜 낸 달 (부족 칸)', () => {

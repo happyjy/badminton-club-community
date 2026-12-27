@@ -292,6 +292,8 @@ export interface MemberPaymentStatus {
   leftAtFormatted?: string | null;
   /** 부족한 달 → 남은 금액 */
   shortfalls?: Record<number, number>;
+  /** 처리하지 않은 초과 금액을 얹은 달 → 금액 */
+  overpays?: Record<number, number>;
 }
 
 // 월별 통계

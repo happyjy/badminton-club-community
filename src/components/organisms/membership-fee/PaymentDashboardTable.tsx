@@ -2,7 +2,14 @@ import { Fragment } from 'react';
 
 import Link from 'next/link';
 
-import { Check, CircleAlert, Hospital, Minus, X } from 'lucide-react';
+import {
+  Check,
+  CircleAlert,
+  CirclePlus,
+  Hospital,
+  Minus,
+  X,
+} from 'lucide-react';
 
 import { StatusChip } from '@/components/atoms/StatusChip';
 
@@ -129,17 +136,29 @@ function PaymentDashboardTable({
     (m) => Object.keys(m.shortfalls ?? {}).length > 0
   );
 
+  const hasOverpay = members.some(
+    (m) => Object.keys(m.overpays ?? {}).length > 0
+  );
+
   return (
     <>
-      {hasShortfall && (
+      {(hasShortfall || hasOverpay) && (
         <ul
           aria-label="칸의 뜻"
           className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-caption text-secondary"
         >
-          <li className="flex items-center gap-1.5">
-            <CircleAlert aria-hidden className="h-4 w-4 text-warning" />
-            부족
-          </li>
+          {hasShortfall && (
+            <li className="flex items-center gap-1.5">
+              <CircleAlert aria-hidden className="h-4 w-4 text-warning" />
+              부족
+            </li>
+          )}
+          {hasOverpay && (
+            <li className="flex items-center gap-1.5">
+              <CirclePlus aria-hidden className="h-4 w-4 text-warning" />
+              초과
+            </li>
+          )}
         </ul>
       )}
       {(hasStartLine || hasLeftLine) && (
@@ -310,6 +329,11 @@ function PaymentDashboardTable({
                         shortfall != null
                           ? `부족 ${shortfall.toLocaleString()}원`
                           : null;
+                      const overpay = member.overpays?.[month];
+                      const overpayLabel =
+                        overpay != null
+                          ? `초과 ${overpay.toLocaleString()}원`
+                          : null;
                       const showRedX =
                         isObligated &&
                         isPastOrCurrentMonth(year, month) &&
@@ -380,11 +404,22 @@ function PaymentDashboardTable({
                               />
                             </span>
                           ) : isPaid ? (
-                            <span title="납부완료">
+                            <span
+                              title="납부완료"
+                              className="inline-flex items-center gap-0.5"
+                            >
                               <Check
                                 aria-label="납부완료"
                                 className={cn(ICON, 'text-positive')}
                               />
+                              {overpayLabel && (
+                                <span title={overpayLabel}>
+                                  <CirclePlus
+                                    aria-label={overpayLabel}
+                                    className={cn(ICON, 'text-warning')}
+                                  />
+                                </span>
+                              )}
                             </span>
                           ) : (
                             // 아직 오지 않은 달

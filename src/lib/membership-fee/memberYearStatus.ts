@@ -45,6 +45,8 @@ export interface MemberYearInput {
   annualPaidMonths?: Set<number>;
   /** 달 → 내야 할 금액. 없는 달은 금액을 비교하지 않는다 */
   dueByMonth?: Map<number, number>;
+  /** 달 → 처리하지 않은 초과 금액 (입금이 들어간 마지막 달에 싣는다) */
+  overpayByMonth?: Map<number, number>;
 }
 
 export interface MemberYearStatus extends MemberPaymentStatus {
@@ -57,6 +59,8 @@ export interface MemberYearStatus extends MemberPaymentStatus {
   cells: Record<number, CellStatus>;
   /** 부족한 달 → 남은 금액 */
   shortfalls: Record<number, number>;
+  /** 처리하지 않은 초과가 있는 달 → 금액 */
+  overpays: Record<number, number>;
   /** 휴회한 달의 사유 (없으면 null) */
   leaveReasons: Record<number, string | null>;
   orphanPaidMonths: number[];
@@ -193,6 +197,7 @@ export function buildMemberYearStatus(
     leftAtFormatted: leftAt ? yearMonthLabel(leftAt) : null,
     cells,
     shortfalls,
+    overpays: Object.fromEntries(member.overpayByMonth ?? []),
     leaveReasons,
     orphanPaidMonths: MONTHS.filter(
       (month) => paidMonths.has(month) && !obligationMonths.includes(month)

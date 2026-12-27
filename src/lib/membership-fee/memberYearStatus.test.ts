@@ -329,3 +329,28 @@ describe('buildMemberYearStatus — 부족', () => {
     expect(result.payments[2]).toBe(false);
   });
 });
+
+describe('buildMemberYearStatus — 초과', () => {
+  it('처리하지 않은 초과 금액을 그 달에 싣는다', () => {
+    const result = status({
+      monthlyPaidAmounts: new Map([
+        [3, 25000],
+        [4, 25000],
+        [5, 25000],
+      ]),
+      dueByMonth: new Map([
+        [3, 25000],
+        [4, 25000],
+        [5, 25000],
+      ]),
+      overpayByMonth: new Map([[5, 5000]]),
+    });
+
+    expect(result.overpays).toEqual({ 5: 5000 });
+    expect(result.cells[5]).toBe('PAID');
+  });
+
+  it('초과를 모르면 비어 있다', () => {
+    expect(status({}).overpays).toEqual({});
+  });
+});

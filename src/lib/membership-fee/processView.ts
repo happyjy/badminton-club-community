@@ -20,6 +20,8 @@ export interface PaymentRecordFilterValues {
   kinds: PaymentRecordKind[];
   /** 검토가 필요한 건만 본다 */
   needsReviewOnly: boolean;
+  /** 처리하지 않은 초과가 남은 확정 건만 본다 */
+  overpayOnly: boolean;
 }
 
 export const INITIAL_FILTERS: PaymentRecordFilterValues = {
@@ -29,6 +31,7 @@ export const INITIAL_FILTERS: PaymentRecordFilterValues = {
   matchedMemberIds: [],
   kinds: [],
   needsReviewOnly: false,
+  overpayOnly: false,
 };
 
 export function hasActiveFilters(filters: PaymentRecordFilterValues): boolean {
@@ -38,7 +41,8 @@ export function hasActiveFilters(filters: PaymentRecordFilterValues): boolean {
     filters.amountMax !== '' ||
     filters.matchedMemberIds.length > 0 ||
     filters.kinds.length > 0 ||
-    filters.needsReviewOnly
+    filters.needsReviewOnly ||
+    filters.overpayOnly
   );
 }
 
@@ -159,6 +163,16 @@ export function applyFilters(
       return false;
     }
     if (filters.needsReviewOnly && !record.needsReview) {
+      return false;
+    }
+    if (
+      filters.overpayOnly &&
+      !(
+        record.status === 'CONFIRMED' &&
+        record.nonFeeKind === 'OVERPAY' &&
+        record.nonFeeAmount > 0
+      )
+    ) {
       return false;
     }
     return true;

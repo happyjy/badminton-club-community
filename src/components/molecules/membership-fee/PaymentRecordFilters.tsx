@@ -62,6 +62,7 @@ function PaymentRecordFilters({
 
   const quickFilterSummary = [
     filters.needsReviewOnly ? '검토 필요만' : null,
+    filters.overpayOnly ? '초과 남은 건만' : null,
     ...filters.kinds.map((kind) => PAYMENT_KIND_LABEL[kind]),
   ]
     .filter(Boolean)
@@ -183,6 +184,13 @@ function PaymentRecordFilters({
                   }
                 />
                 검토 필요만
+              </label>
+              <label className="flex min-h-11 items-center text-callout text-primary">
+                <Checkbox
+                  checked={filters.overpayOnly}
+                  onChange={(e) => onUpdate({ overpayOnly: e.target.checked })}
+                />
+                초과 남은 건만
               </label>
             </div>
           </div>
