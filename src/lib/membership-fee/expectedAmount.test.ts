@@ -86,13 +86,17 @@ describe('monthExpectation', () => {
     expect(monthExpectation(c, 1, JUN)).toEqual(SHARE);
   });
 
-  it('이력 시작 전 달도 부부 몫이다', () => {
+  it('이력 시작 전 달은 일반 단가다', () => {
     const c = ctx();
     c.coupleHistories = c.coupleHistories.map((h) => ({
       ...h,
       startedAt: new Date(2026, 6, 1),
     }));
-    expect(monthExpectation(c, 1, JUN)).toEqual(SHARE);
+    expect(monthExpectation(c, 1, JUN)).toEqual({
+      due: 25000,
+      cap: 25000,
+      isCoupleShare: false,
+    });
   });
 
   it('일반 회원은 일반 월 단가를 내야 하고 한도도 같다', () => {

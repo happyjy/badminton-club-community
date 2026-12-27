@@ -187,12 +187,9 @@ describe('partnerAt', () => {
     expect(at(1, MAY, [row(1, 2, new Date(2026, 4, 20))])).toBe(2);
   });
 
-  it('달이 startedAt보다 이르면(규칙 2) 가장 이른 row의 배우자를 찾는다', () => {
-    const rows = [
-      row(1, 3, new Date(2026, 6, 1)),
-      row(1, 2, new Date(2026, 0, 1)),
-    ];
-    expect(at(1, { year: 2025, month: 11 }, rows)).toBe(2);
+  it('달이 유일한 row의 startedAt보다 이르면 null', () => {
+    const rows = [row(1, 2, new Date(2026, 0, 1))];
+    expect(at(1, { year: 2025, month: 11 }, rows)).toBeNull();
   });
 
   it('겹치는 row가 여럿이면 startedAt이 가장 늦은 것을 쓴다', () => {
