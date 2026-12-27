@@ -305,4 +305,27 @@ describe('buildMemberYearStatus — 부족', () => {
     expect(result.shortfalls).toEqual({});
     expect(result.paidCount).toBe(3);
   });
+
+  it('면제 달에 모자란 금액이 있어도 면제 칸이고 부족을 싣지 않는다', () => {
+    const result = status({
+      exemptMonths: [5],
+      monthlyPaidAmounts: amounts({ 3: 25000, 4: 25000, 5: 20000 }),
+      dueByMonth: due25k,
+    });
+
+    expect(result.cells[5]).toBe('EXEMPT');
+    expect(result.shortfalls).toEqual({});
+  });
+
+  it('의무 시작 전 달에 모자란 금액이 있어도 부족을 싣지 않는다', () => {
+    const result = status({
+      paidMonths: new Set([2, 3, 4, 5]),
+      monthlyPaidAmounts: amounts({ 2: 10000, 3: 25000, 4: 25000, 5: 25000 }),
+      dueByMonth: new Map([[2, 25000], ...due25k]),
+    });
+
+    expect(result.cells[2]).toBe('NONE');
+    expect(result.shortfalls).toEqual({});
+    expect(result.payments[2]).toBe(false);
+  });
 });

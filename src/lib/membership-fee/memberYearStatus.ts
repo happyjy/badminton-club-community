@@ -116,16 +116,16 @@ export function buildMemberYearStatus(
             !obligationMonths.includes(month)
         );
 
-  // 낸 달 가운데 내야 할 금액보다 적게 낸 달. 연납한 달은 비교하지 않는다.
+  // 내야 할 금액보다 적게 낸 달. 연납한 달은 비교하지 않는다.
+  // 의무가 있고 면제가 아닌 달만 부족이 될 수 있다 (칸의 PARTIAL과 같다).
   const shortfalls: Record<number, number> = {};
-  for (const month of paidMonths) {
+  const shortfallOf = (month: number): number | null => {
     const due = member.dueByMonth?.get(month);
-    if (due == null || member.annualPaidMonths?.has(month)) continue;
+    if (due == null || !paidMonths.has(month)) return null;
+    if (member.annualPaidMonths?.has(month)) return null;
     const paid = member.monthlyPaidAmounts?.get(month) ?? 0;
-    if (paid < due) shortfalls[month] = due - paid;
-  }
-  const isPaid = (month: number) =>
-    paidMonths.has(month) && shortfalls[month] == null;
+    return paid < due ? due - paid : null;
+  };
 
   const payments: Record<number, boolean> = {};
   const cells: Record<number, CellStatus> = {};
@@ -139,8 +139,6 @@ export function buildMemberYearStatus(
       leavePeriods,
       leftAt
     );
-    payments[month] = obligated ? isPaid(month) : false;
-
     const hasCome =
       year < now.year || (year === now.year && month <= now.month);
     if (leaveMonths.includes(month)) {
@@ -154,13 +152,16 @@ export function buildMemberYearStatus(
       // 면제 기간의 달은 낸 기록이 있어도 면제다 (미리 낸 연납을 돌려준 임원 등).
       // 면제는 기간을 정해 미리 등록하므로 아직 오지 않은 달도 면제로 칠한다 (재무의 표와 같다).
       cells[month] = 'EXEMPT';
-    } else if (shortfalls[month] != null) {
+    } else if (shortfallOf(month) != null) {
       cells[month] = 'PARTIAL';
+      shortfalls[month] = shortfallOf(month) as number;
     } else if (paidMonths.has(month)) {
       cells[month] = 'PAID';
     } else {
       cells[month] = hasCome ? 'UNPAID' : 'FUTURE';
     }
+    payments[month] =
+      obligated && paidMonths.has(month) && cells[month] !== 'PARTIAL';
   }
 
   return {
@@ -175,7 +176,9 @@ export function buildMemberYearStatus(
           : 'regular',
     couplePartnerName: member.couplePartnerName,
     payments,
-    paidCount: payableMonths.filter(isPaid).length,
+    paidCount: payableMonths.filter(
+      (month) => paidMonths.has(month) && cells[month] !== 'PARTIAL'
+    ).length,
     totalMonths: payableMonths.length,
     firstObligationMonth: firstObligation ?? 1,
     obligationMonths,
