@@ -9,6 +9,7 @@ import {
   planRecord,
   ratesForYear,
 } from '@/lib/membership-fee/confirmPlanner';
+import { monthExpectation } from '@/lib/membership-fee/expectedAmount';
 import { fillInOrder, fillSlots } from '@/lib/membership-fee/feeAllocation';
 import { splitEvenly } from '@/lib/membership-fee/feeAmountResolver';
 import { feeAmountOf } from '@/lib/membership-fee/transactionClassifier';
@@ -206,6 +207,7 @@ export default withAuth(async function handler(
      *   이미 납부가 있는 달은 고를 수 없다.
      * - 월납 → 고른 달을 앞에서부터 그 달 한도까지 채우고, 다 채우고 남는 금액은 초과 입금으로 남긴다 (스펙 5.3).
      *   한도는 부부 입금이면 회원별 부부 몫, 그 밖에는 칸의 해의 일반 월 단가다.
+     *   부부 몫인 달처럼 내야 할 금액이 한도보다 작으면, 고른 달을 모두 내야 할 금액까지 먼저 채운다.
      */
     let write: Pick<
       Parameters<typeof applyPlan>[1],
@@ -238,6 +240,9 @@ export default withAuth(async function handler(
           });
         }
       }
+      const expectationOf = (memberIndex: number, ym: YM) =>
+        // 위에서 고른 달의 해마다 단가가 있는지 확인했다 (없을 때만 null이다)
+        monthExpectation(ctx, memberIds[memberIndex], ym)!;
       const slots = fillSlots({
         memberIds,
         selections: requested,
@@ -245,8 +250,11 @@ export default withAuth(async function handler(
         limitOf: (memberIndex, ym) =>
           resolve.isCoupleRate
             ? resolve.perMemberPerMonth[memberIndex]
-            : // 위에서 고른 달의 해마다 단가가 있는지 확인했다
-              ratesForYear(ctx, ym.year)!.rates.regularMonthly,
+            : expectationOf(memberIndex, ym).cap,
+        // 부부 입금은 한도가 곧 부부 몫이라 내야 할 금액을 따로 주지 않는다
+        dueOf: resolve.isCoupleRate
+          ? undefined
+          : (memberIndex, ym) => expectationOf(memberIndex, ym).due,
       });
 
       const full = slots.filter((slot) => slot.hasAnnual || slot.room <= 0);

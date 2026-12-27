@@ -757,6 +757,21 @@ describe('POST records/[recordId]/confirm', () => {
     expect(paymentsOf(1)).toEqual([]);
   });
 
+  it('부부 회원 한 명이 부부 몫 두 달 치를 내면 두 달을 부부 몫씩 채운다', async () => {
+    // 3 아자차의 배우자 4 카타파도 6·7월에 의무다
+    const id = matched({ memberIds: [3], amount: 45000 });
+
+    const res = await confirm(id, { year: 2026, months: [6, 7] });
+
+    expect(res.statusCode).toBe(200);
+    expect(amountsIn(3, 2026, 6)).toEqual([22500]);
+    expect(amountsIn(3, 2026, 7)).toEqual([22500]);
+    expect(fakeDb.record(id)).toMatchObject({
+      nonFeeAmount: 0,
+      nonFeeKind: null,
+    });
+  });
+
   it('부부가 함께 낸 입금은 회원마다 부부 몫까지 넣고 남는 금액을 초과로 남긴다', async () => {
     const id = matched({ memberIds: [3, 4], amount: 50000 });
 

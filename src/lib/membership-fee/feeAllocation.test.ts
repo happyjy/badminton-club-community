@@ -36,6 +36,28 @@ describe('fillInOrder', () => {
     ).toEqual({ amounts: [22500, 22500], leftover: 0 });
   });
 
+  describe('내야 할 금액까지의 자리(dueRoom)가 있으면', () => {
+    const coupleShareMonth = { memberIndex: 0, room: 25000, dueRoom: 22500 };
+
+    it('모든 칸을 내야 할 금액까지 먼저 채운다', () => {
+      expect(
+        fillInOrder([45000], [coupleShareMonth, coupleShareMonth])
+      ).toEqual({ amounts: [22500, 22500], leftover: 0 });
+    });
+
+    it('내야 할 금액을 채우고 남은 몫은 한도까지 앞 칸부터 넣는다', () => {
+      expect(
+        fillInOrder([5000], [{ memberIndex: 0, room: 5000, dueRoom: 2500 }])
+      ).toEqual({ amounts: [5000], leftover: 0 });
+    });
+
+    it('몫이 모자라면 뒤 칸이 덜 채워진다', () => {
+      expect(
+        fillInOrder([30000], [coupleShareMonth, coupleShareMonth])
+      ).toEqual({ amounts: [22500, 7500], leftover: 0 });
+    });
+  });
+
   it('몫이 모자라면 뒤 칸은 0원이다', () => {
     expect(
       fillInOrder(
@@ -65,12 +87,35 @@ describe('fillSlots', () => {
       limitOf: (memberIndex) => (memberIndex === 0 ? 22500 : 22501),
     });
 
+    // 내야 할 금액을 주지 않으면 한도까지가 곧 내야 할 금액까지다
+    const slot = (
+      memberIndex: number,
+      ym: typeof MAY,
+      limit: number,
+      room: number
+    ) => ({ memberIndex, ym, limit, room, dueRoom: room, hasAnnual: false });
     expect(slots).toEqual([
-      { memberIndex: 0, ym: MAY, limit: 22500, room: 2500, hasAnnual: false },
-      { memberIndex: 0, ym: JUNE, limit: 22500, room: 22500, hasAnnual: false },
-      { memberIndex: 1, ym: MAY, limit: 22501, room: 22501, hasAnnual: false },
-      { memberIndex: 1, ym: JUNE, limit: 22501, room: 12501, hasAnnual: false },
+      slot(0, MAY, 22500, 2500),
+      slot(0, JUNE, 22500, 22500),
+      slot(1, MAY, 22501, 22501),
+      slot(1, JUNE, 22501, 12501),
     ]);
+  });
+
+  it('내야 할 금액을 주면 그 금액까지의 자리(dueRoom)를 함께 싣는다', () => {
+    const [may, june] = fillSlots({
+      memberIds: [1],
+      selections: [MAY, JUNE],
+      paidByMember: paidByMember([
+        [1, [{ ...MAY, amount: 23000, period: 'MONTHLY' }]],
+      ]),
+      limitOf: () => 25000,
+      dueOf: () => 22500,
+    });
+
+    // 이미 내야 할 금액을 넘게 낸 달은 0이다
+    expect(may).toMatchObject({ room: 2000, dueRoom: 0 });
+    expect(june).toMatchObject({ room: 25000, dueRoom: 22500 });
   });
 
   it('연납 납부는 월납 합에 넣지 않고 연납 달로 표시한다', () => {
