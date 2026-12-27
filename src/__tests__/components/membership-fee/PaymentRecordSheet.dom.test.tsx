@@ -1,8 +1,9 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 
 import {
   leftoverAfterSelections,
+  shortfallFillNotice,
   won,
 } from '@/components/organisms/membership-fee/paymentRecordDisplay';
 import { PaymentRecordSheet } from '@/components/organisms/membership-fee/PaymentRecordSheet';
@@ -114,6 +115,97 @@ describe('PaymentRecordSheet — 부족분 채우기와 초과 안내', () => {
     );
     expect(sheet().queryByText(/은 입금 건에 남습니다/)).toBeNull();
   });
+
+  it('회비가 아닌 금액이 있는 건은 고른 달이 다 받지 못해도 입금 건에 남는다고 하지 않는다', () => {
+    renderSheet(
+      record({
+        amount: 35000,
+        nonFeeAmount: 5000,
+        nonFeeKind: 'JOINING_FEE',
+        suggestedSelections: [{ year: 2026, month: 5 }],
+        monthlyCap: 25000,
+      })
+    );
+    expect(sheet().queryByText(/은 입금 건에 남습니다/)).toBeNull();
+  });
+
+  it('부족한 달과 다음 달을 고른 채우기 계획은 다 들어가면 초과를 알리지 않고 채우기 버튼을 보인다', () => {
+    // 남은 5,000원 + 단가 25,000원 × 1개월
+    renderSheet(
+      record({
+        amount: 30000,
+        suggestedSelections: [
+          { year: 2026, month: 5 },
+          { year: 2026, month: 6 },
+        ],
+        partialPaidMonth: { year: 2026, month: 5 },
+        partialRemaining: 5000,
+        monthlyCap: 25000,
+      })
+    );
+
+    expect(sheet().getByLabelText('확정할 연도·월').textContent).toContain(
+      '2026년 5, 6월'
+    );
+    expect(
+      sheet().getByText('2026년 5월 부족 5,000원을 채웁니다')
+    ).toBeTruthy();
+    expect(sheet().queryByText(/은 입금 건에 남습니다/)).toBeNull();
+    expect(
+      sheet().getByRole('button', { name: '2026년 5월 부족분 채우기' })
+    ).toBeTruthy();
+  });
+
+  it('고른 달을 모두 빼면 초과를 알리지 않는다', () => {
+    renderSheet(
+      record({
+        amount: 30000,
+        suggestedSelections: [{ year: 2026, month: 5 }],
+        monthlyCap: 25000,
+      })
+    );
+    expect(sheet().getByText('초과 5,000원은 입금 건에 남습니다')).toBeTruthy();
+
+    fireEvent.click(sheet().getByRole('button', { name: '2026년 5월 제거' }));
+
+    expect(sheet().queryByText(/은 입금 건에 남습니다/)).toBeNull();
+  });
+
+  it('채우는 달을 선택에서 빼면 채운다는 안내를 숨긴다', () => {
+    renderSheet(
+      record({
+        amount: 5000,
+        suggestedSelections: [{ year: 2026, month: 12 }],
+        partialPaidMonth: { year: 2026, month: 12 },
+        partialRemaining: 5000,
+        monthlyCap: 25000,
+      })
+    );
+
+    fireEvent.click(sheet().getByRole('button', { name: '2026년 12월 제거' }));
+
+    expect(sheet().queryByText(/을 채웁니다/)).toBeNull();
+  });
+
+  it('남은 금액보다 적게 들어오면 그중 채우는 금액만 알린다', () => {
+    renderSheet(
+      record({
+        amount: 3000,
+        suggestedSelections: [{ year: 2026, month: 5 }],
+        partialPaidMonth: { year: 2026, month: 5 },
+        partialRemaining: 5000,
+        monthlyCap: 25000,
+        reviewReasons: ['2026년 5월 부족분 일부 채움 (남은 2,000원)'],
+      })
+    );
+
+    expect(
+      sheet().getByText('2026년 5월 부족 5,000원 중 3,000원을 채웁니다')
+    ).toBeTruthy();
+    expect(
+      sheet().queryByText('2026년 5월 부족 5,000원을 채웁니다')
+    ).toBeNull();
+  });
 });
 
 describe('leftoverAfterSelections', () => {
@@ -134,11 +226,59 @@ describe('leftoverAfterSelections', () => {
     expect(won(25000)).toBe('25,000원');
   });
 
+  it('고른 달이 없으면 null이다', () => {
+    expect(leftoverAfterSelections(base, [])).toBeNull();
+    expect(leftoverAfterSelections(base, [{ year: 2026, months: [] }])).toBe(
+      null
+    );
+  });
+
   it('회비가 아닌 금액이 있으면 null이다', () => {
     expect(
       leftoverAfterSelections({ ...base, nonFeeAmount: 5000 }, [
         { year: 2026, months: [6] },
       ])
     ).toBeNull();
+  });
+});
+
+describe('shortfallFillNotice', () => {
+  const base = record({
+    amount: 5000,
+    partialPaidMonth: { year: 2026, month: 5 },
+    partialRemaining: 5000,
+  });
+  const may = [{ year: 2026, months: [5] }];
+
+  it('채우는 달을 고르면 남은 금액을 채운다고 알린다', () => {
+    expect(shortfallFillNotice(base, may)).toBe(
+      '2026년 5월 부족 5,000원을 채웁니다'
+    );
+    expect(
+      shortfallFillNotice({ ...base, amount: 30000 }, [
+        { year: 2026, months: [5, 6] },
+      ])
+    ).toBe('2026년 5월 부족 5,000원을 채웁니다');
+  });
+
+  it('회비 금액이 남은 금액보다 적으면 그중 채우는 금액을 적는다', () => {
+    expect(shortfallFillNotice({ ...base, amount: 3000 }, may)).toBe(
+      '2026년 5월 부족 5,000원 중 3,000원을 채웁니다'
+    );
+    // 회비 금액은 회비가 아닌 금액을 뗀 나머지다
+    expect(
+      shortfallFillNotice({ ...base, amount: 13000, nonFeeAmount: 10000 }, may)
+    ).toBe('2026년 5월 부족 5,000원 중 3,000원을 채웁니다');
+  });
+
+  it('채우는 달을 고르지 않았거나 채우는 달이 없으면 null이다', () => {
+    expect(shortfallFillNotice(base, [])).toBeNull();
+    expect(shortfallFillNotice(base, [{ year: 2026, months: [6] }])).toBeNull();
+    expect(shortfallFillNotice({ ...base, partialPaidMonth: null }, may)).toBe(
+      null
+    );
+    expect(shortfallFillNotice({ ...base, partialRemaining: null }, may)).toBe(
+      null
+    );
   });
 });

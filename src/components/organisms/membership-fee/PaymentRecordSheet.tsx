@@ -24,6 +24,7 @@ import {
   NON_FEE_KIND_LABEL,
   PAYMENT_KIND_LABEL,
   PaymentRecordMember,
+  shortfallFillNotice,
   won,
   YearMonthSelection,
 } from '@/components/organisms/membership-fee/paymentRecordDisplay';
@@ -205,9 +206,10 @@ function RecordSheet({
   const hintSource = record.monthHints?.source === 'memo' ? '메모' : '입금자명';
 
   // 기본 선택이 이미 부족분 채우기이면 같은 일을 하는 버튼은 숨긴다
-  const showFillButton =
-    record.partialPaidMonth != null &&
-    !sameMonths(assigned, [record.partialPaidMonth]);
+  const partialMonth = record.partialPaidMonth ?? null;
+  const fillButtonMonth =
+    partialMonth && !sameMonths(assigned, [partialMonth]) ? partialMonth : null;
+  const fillNotice = shortfallFillNotice(record, selections);
   const leftover = leftoverAfterSelections(record, selections);
 
   const nonFeeAmount = Number(nonFeeAmountInput) || 0;
@@ -437,14 +439,12 @@ function RecordSheet({
           <section aria-label="납부월" className="space-y-2">
             <h3 className="text-footnote font-medium text-secondary">납부월</h3>
 
-            {record.partialPaidMonth && record.partialRemaining != null && (
-              <p className="text-footnote text-primary">
-                {`${record.partialPaidMonth.year}년 ${record.partialPaidMonth.month}월 부족 ${won(record.partialRemaining)}을 채웁니다`}
-              </p>
+            {fillNotice && (
+              <p className="text-footnote text-primary">{fillNotice}</p>
             )}
 
             {(showHintChoice ||
-              showFillButton ||
+              fillButtonMonth ||
               record.suggestedStartMonth) && (
               <div className="flex flex-wrap gap-1">
                 {showHintChoice && (
@@ -473,19 +473,17 @@ function RecordSheet({
                     {`밀린 달부터: ${formatYearMonths(assigned)}`}
                   </Button>
                 )}
-                {showFillButton && (
+                {fillButtonMonth && (
                   <Button
                     type="button"
                     variant="secondary"
                     size="sm"
                     onClick={() => {
-                      setSelections(
-                        groupSelectionsByYear([record.partialPaidMonth!])
-                      );
+                      setSelections(groupSelectionsByYear([fillButtonMonth]));
                       setAddMonths([]);
                     }}
                   >
-                    {`${formatYearMonths([record.partialPaidMonth!])} 부족분 채우기`}
+                    {`${formatYearMonths([fillButtonMonth])} 부족분 채우기`}
                   </Button>
                 )}
                 {record.suggestedStartMonth && (

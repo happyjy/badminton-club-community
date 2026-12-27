@@ -125,9 +125,15 @@ export function formatYearMonths(months: YearMonth[]): string {
     .join(' / ');
 }
 
+const isSelected = (selections: YearMonthSelection[], ym: YearMonth) =>
+  selections.some(
+    ({ year, months }) => year === ym.year && months.includes(ym.month)
+  );
+
 /**
  * 고른 달에 넣고도 입금 건에 남는 금액. 알 수 없거나 남지 않으면 null.
  * 부족분을 채우는 달은 남은 금액으로, 나머지 달은 한 달 한도로 센다.
+ * 고른 달이 없으면 아직 넣을 곳을 정하지 않은 것이라 null이다.
  * 서버는 회비가 아닌 금액이 없는 건만 남은 금액을 초과로 기록하므로 그때만 알린다.
  */
 export function leftoverAfterSelections(
@@ -136,6 +142,7 @@ export function leftoverAfterSelections(
 ): number | null {
   const cap = record.monthlyCap;
   if (cap == null || record.nonFeeAmount !== 0) return null;
+  if (selections.every(({ months }) => months.length === 0)) return null;
   const partial = record.partialPaidMonth;
   const filled = partial ? partial.year * 12 + partial.month : null;
   const used = selections.reduce(
@@ -151,4 +158,25 @@ export function leftoverAfterSelections(
   );
   const leftover = record.amount - used;
   return leftover > 0 ? leftover : null;
+}
+
+/**
+ * 고른 달에 부족분을 채우는 달이 있을 때 그 달에 채우는 금액을 알린다. 아니면 null.
+ * 회비 금액이 남은 금액보다 적으면 남은 금액 중 얼마를 채우는지 적는다.
+ */
+export function shortfallFillNotice(
+  record: PaymentRecord,
+  selections: YearMonthSelection[]
+): string | null {
+  const partial = record.partialPaidMonth;
+  const remaining = record.partialRemaining;
+  if (!partial || remaining == null || !isSelected(selections, partial)) {
+    return null;
+  }
+  const fill = Math.min(record.amount - record.nonFeeAmount, remaining);
+  if (fill <= 0) return null;
+  const month = `${partial.year}년 ${partial.month}월`;
+  return fill === remaining
+    ? `${month} 부족 ${won(remaining)}을 채웁니다`
+    : `${month} 부족 ${won(remaining)} 중 ${won(fill)}을 채웁니다`;
 }
