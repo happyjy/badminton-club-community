@@ -419,6 +419,33 @@ const FEE_RECORD_CASES = [
     monthlyCap: 25000,
   },
   {
+    // 남은 금액보다 적게 들어온 건: 남은 금액 중 채우는 금액만 알린다
+    ...FEE_RECORDS[1],
+    id: 'case-underfill',
+    depositorName: '가나다',
+    amount: 3000,
+    status: 'MATCHED',
+    needsReview: true,
+    reviewReasons: ['2026년 8월 부족분 일부 채움 (남은 2,000원)'],
+    suggestedSelections: [{ year: 2026, month: 8 }],
+    partialPaidMonth: { year: 2026, month: 8 },
+    partialRemaining: 5000,
+    monthlyCap: 25000,
+  },
+  {
+    // 부부 회원이 부부 몫보다 덜 낸 달을 한도까지 채우는 건: 초과 안내가 없다
+    ...FEE_RECORDS[1],
+    id: 'case-couple-room',
+    depositorName: '김가온',
+    amount: 5000,
+    status: 'MATCHED',
+    suggestedSelections: [{ year: 2026, month: 8 }],
+    partialPaidMonth: { year: 2026, month: 8 },
+    partialRemaining: 2500,
+    partialRoom: 5000,
+    monthlyCap: 25000,
+  },
+  {
     // 부족 안내가 붙은 건: 확정을 막지 않고 납부월 아래에 보인다
     ...FEE_RECORDS[1],
     id: 'case-notice',
