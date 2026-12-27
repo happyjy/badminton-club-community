@@ -355,7 +355,7 @@ describe('POST records/bulk-confirm — 부족분 채우기', () => {
     expect(amountsIn(1, 2026, 6)).toEqual([25000]);
   });
 
-  it('같은 요청의 앞 건이 만든 부족을 뒤 건이 채운다', async () => {
+  it('단건 확정이 남긴 부족을 일괄 확정이 채운다', async () => {
     const first = matched({ amount: 20000 });
     await confirm(first, { year: 2026, months: [5] });
     const second = matched({ amount: 5000 });
@@ -364,6 +364,28 @@ describe('POST records/bulk-confirm — 부족분 채우기', () => {
 
     expect(data.results.success).toEqual([second]);
     expect(amountsIn(1, 2026, 5)).toEqual([20000, 5000]);
+  });
+
+  it('같은 요청의 앞 건이 만든 부족을 뒤 건이 채운다', async () => {
+    // 2027년 단가가 올라, 앞 건이 2027년 1월에 쓴 25,000원은 그 해 단가 30,000원에 5,000원 모자란다
+    addRegularMonthlyRate(2027, 30000);
+    for (let month = 5; month <= 11; month++) {
+      fakeDb.addPayment({ clubMemberId: 1, year: 2026, month });
+    }
+    const a = matched({
+      amount: 50000,
+      transactionDate: new Date(2026, 11, 5),
+    });
+    const b = matched({
+      amount: 5000,
+      transactionDate: new Date(2026, 11, 20),
+    });
+
+    const { data } = await bulkConfirm([a, b]);
+
+    expect(data.results.success).toEqual([a, b]);
+    expect(amountsIn(1, 2026, 12)).toEqual([25000]);
+    expect(amountsIn(1, 2027, 1)).toEqual([25000, 5000]);
   });
 
   it('앞 건이 부족을 채웠으면 뒤 건은 그 달을 다시 채우지 않는다', async () => {
@@ -398,6 +420,8 @@ describe('POST records/bulk-confirm — 부족분 채우기', () => {
 
     expect(data.results.success).toEqual([]);
     expect(data.results.failed).toHaveLength(2);
+    expect(failure(data, a)).toContain('입금 부족');
+    expect(failure(data, b)).toContain('입금 부족');
     expect(paymentsOf(1)).toEqual([]);
   });
 });
