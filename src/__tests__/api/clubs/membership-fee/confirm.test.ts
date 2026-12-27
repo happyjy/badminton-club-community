@@ -344,6 +344,31 @@ describe('POST records/bulk-confirm — 부족분 채우기', () => {
     expect(amountsIn(1, 2026, 6)).toEqual([25000]);
   });
 
+  it('부부 회원이 덜 낸 달의 남은 자리와 같은 입금은 그 달을 한도까지 채운다', async () => {
+    // 3 아자차(배우자 4 카타파도 의무)의 12월: 20,000원을 냈고 부부 몫으로 2,500원, 한도로 5,000원이 남았다
+    fakeDb.addPayment({
+      clubMemberId: 3,
+      year: 2026,
+      month: 12,
+      amount: 20000,
+    });
+    const id = matched({
+      memberIds: [3],
+      amount: 5000,
+      transactionDate: new Date(2026, 11, 20, 10),
+    });
+
+    const { data } = await bulkConfirm([id]);
+
+    expect(data.results.success).toEqual([id]);
+    expect(amountsIn(3, 2026, 12)).toEqual([20000, 5000]);
+    expect(fakeDb.record(id)).toMatchObject({
+      status: 'CONFIRMED',
+      nonFeeAmount: 0,
+      nonFeeKind: null,
+    });
+  });
+
   it('부족 안내만 붙은 평소 입금은 확정한다', async () => {
     shortMay();
     const id = matched({ amount: 25000 });

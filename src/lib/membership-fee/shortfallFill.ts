@@ -29,6 +29,11 @@ export interface ShortfallMonth {
   remaining: number;
   /** 그 달에 넣을 수 있는 한도 (일반 월 단가) */
   cap: number;
+  /**
+   * 그 달에 더 넣을 수 있는 금액 (한도 − 월납 합).
+   * 일반 회원은 `remaining`과 같고, 부부 몫인 달은 한도가 부부 몫보다 커서 그보다 크다.
+   */
+  room: number;
 }
 
 const won = (amount: number) => `${amount.toLocaleString('ko-KR')}원`;
@@ -89,7 +94,12 @@ export function shortfallMonths(
       due: expectation.due,
     });
     if (remaining != null) {
-      result.push({ ym, remaining, cap: expectation.cap });
+      result.push({
+        ym,
+        remaining,
+        cap: expectation.cap,
+        room: expectation.cap - monthly,
+      });
     }
   }
   return result;
@@ -140,6 +150,8 @@ export type ShortfallFillPlan =
  * 회원 1명의 입금이 가장 이른 부족한 달 `S`를 채우는지 본다. 부족한 달이 없으면 null이다.
  * - 입금 = 남은 금액: `S`에 넣는다.
  * - 입금 < 남은 금액: `S`에 넣고 덜 채운다는 검토 사유를 단다.
+ * - 입금 = 남은 자리(한도 − 월납 합): `S`에 한도까지 넣는다. 부부 몫인 달에서만 남은 금액과 다르다
+ *   (예: 부부 회원이 20,000원을 낸 달에 5,000원 — 부부 몫으로는 2,500원, 한도로는 5,000원이 남았다).
  * - 입금 = 남은 금액 + 단가 × k: `S`를 채우고 그다음 빈 의무월 k개에 단가씩 넣는다.
  *   그 첫 달이 거래월보다 멀면 평소 배정(`assignMonths`)과 같이 선납이 맞는지 확인하게 한다.
  * - 그 밖: 채우지 않고 `S`가 부족하다는 안내만 돌려준다 (배정은 지금 규칙대로).
@@ -181,6 +193,17 @@ export function planShortfallFill(
               `${label(ym)} 부족분 일부 채움 (남은 ${won(remaining - feeAmount)})`,
             ]
           : [],
+    };
+  }
+
+  // 한도까지 채워도 그 달의 한도 안이라 초과가 없고, 부족으로 남지도 않는다
+  if (feeAmount === target.room) {
+    return {
+      kind: 'fill',
+      target,
+      selections: [ym],
+      amounts: [feeAmount],
+      reviewReasons: [],
     };
   }
 

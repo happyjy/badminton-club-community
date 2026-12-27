@@ -126,6 +126,7 @@ describe('attachPlans', () => {
       ratesFallbackYear: null,
       partialPaidMonth: null,
       partialRemaining: null,
+      partialRoom: null,
       notices: [],
     });
   });
@@ -143,6 +144,7 @@ describe('attachPlans', () => {
       needsReview: false,
       partialPaidMonth: { year: 2026, month: 5 },
       partialRemaining: 5000,
+      partialRoom: 5000,
       notices: [],
     });
 
@@ -152,6 +154,7 @@ describe('attachPlans', () => {
       needsReview: false,
       partialPaidMonth: null,
       partialRemaining: null,
+      partialRoom: null,
       notices: ['2026년 5월 부족 5,000원이 남아 있음'],
     });
   });

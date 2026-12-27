@@ -59,6 +59,8 @@ export interface RecordAnnotation {
   partialPaidMonth: YM | null;
   /** 채우는 달의 남은 금액 */
   partialRemaining: number | null;
+  /** 채우는 달에 더 넣을 수 있는 금액 (한도 − 월납 합) */
+  partialRoom: number | null;
   /** 검토로 만들지 않는 안내 (예: 남아 있는 부족분) */
   notices: string[];
   /** 매칭 회원이 한 달에 낼 수 있는 한도의 합 (거래 연도 단가). 연납·처리한 건·단가 없음은 null */
@@ -187,6 +189,7 @@ export function attachPlans<T extends AnnotatableRecord>(
       ratesFallbackYear: null,
       partialPaidMonth: null,
       partialRemaining: null,
+      partialRoom: null,
       notices: [],
       monthlyCap: null,
     };
@@ -227,6 +230,7 @@ export function attachPlans<T extends AnnotatableRecord>(
       ratesFallbackYear: plan.ratesFallbackYear,
       partialPaidMonth: plan.partialPaidMonth,
       partialRemaining: plan.partialRemaining,
+      partialRoom: plan.partialRoom,
       notices: plan.notices,
       monthlyCap: monthlyCapOf(
         planning,

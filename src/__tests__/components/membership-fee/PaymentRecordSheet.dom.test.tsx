@@ -206,6 +206,25 @@ describe('PaymentRecordSheet — 부족분 채우기와 초과 안내', () => {
       sheet().queryByText('2026년 5월 부족 5,000원을 채웁니다')
     ).toBeNull();
   });
+
+  it('부부 몫 달을 한도까지 채우는 입금은 남은 자리를 다 쓰므로 초과를 알리지 않는다', () => {
+    // 부부 몫으로 2,500원, 한도로 5,000원이 남은 달에 5,000원
+    renderSheet(
+      record({
+        amount: 5000,
+        suggestedSelections: [{ year: 2026, month: 12 }],
+        partialPaidMonth: { year: 2026, month: 12 },
+        partialRemaining: 2500,
+        partialRoom: 5000,
+        monthlyCap: 25000,
+      })
+    );
+
+    expect(
+      sheet().getByText('2026년 12월 부족 2,500원을 채웁니다')
+    ).toBeTruthy();
+    expect(sheet().queryByText(/은 입금 건에 남습니다/)).toBeNull();
+  });
 });
 
 describe('leftoverAfterSelections', () => {
@@ -224,6 +243,20 @@ describe('leftoverAfterSelections', () => {
       leftoverAfterSelections(base, [{ year: 2026, months: [5, 6] }])
     ).toBeNull();
     expect(won(25000)).toBe('25,000원');
+  });
+
+  it('채우는 달에 남은 자리가 있으면 남은 금액 대신 그 자리로 센다', () => {
+    const couple = { ...base, partialRemaining: 2500, partialRoom: 5000 };
+    expect(
+      leftoverAfterSelections({ ...couple, amount: 5000 }, [
+        { year: 2026, months: [5] },
+      ])
+    ).toBeNull();
+    expect(
+      leftoverAfterSelections({ ...couple, amount: 8000 }, [
+        { year: 2026, months: [5] },
+      ])
+    ).toBe(3000);
   });
 
   it('고른 달이 없으면 null이다', () => {

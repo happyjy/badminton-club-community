@@ -132,7 +132,8 @@ const isSelected = (selections: YearMonthSelection[], ym: YearMonth) =>
 
 /**
  * 고른 달에 넣고도 입금 건에 남는 금액. 알 수 없거나 남지 않으면 null.
- * 부족분을 채우는 달은 남은 금액으로, 나머지 달은 한 달 한도로 센다.
+ * 부족분을 채우는 달은 그 달에 더 넣을 수 있는 금액(없으면 남은 금액)으로, 나머지 달은 한 달 한도로 센다.
+ * 부부 몫인 달은 확정이 한도까지 채우므로 남은 금액보다 더 들어간다.
  * 고른 달이 없으면 아직 넣을 곳을 정하지 않은 것이라 null이다.
  * 서버는 회비가 아닌 금액이 없는 건만 남은 금액을 초과로 기록하므로 그때만 알린다.
  */
@@ -145,13 +146,12 @@ export function leftoverAfterSelections(
   if (selections.every(({ months }) => months.length === 0)) return null;
   const partial = record.partialPaidMonth;
   const filled = partial ? partial.year * 12 + partial.month : null;
+  const fillRoom = record.partialRoom ?? record.partialRemaining ?? 0;
   const used = selections.reduce(
     (sum, { year, months }) =>
       sum +
       months.reduce(
-        (acc, month) =>
-          acc +
-          (year * 12 + month === filled ? (record.partialRemaining ?? 0) : cap),
+        (acc, month) => acc + (year * 12 + month === filled ? fillRoom : cap),
         0
       ),
     0

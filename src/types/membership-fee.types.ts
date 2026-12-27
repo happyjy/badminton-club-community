@@ -163,6 +163,8 @@ export interface PaymentRecord {
   partialPaidMonth?: { year: number; month: number } | null;
   /** partialPaidMonth의 남은 금액. 채우지 않으면 null */
   partialRemaining?: number | null;
+  /** partialPaidMonth에 더 넣을 수 있는 금액 (한도 − 월납 합). 부부 몫인 달은 남은 금액보다 크다 */
+  partialRoom?: number | null;
   /** 검토로 만들지 않는 안내 (조회 시점 계산). 일괄 확정을 막지 않는다 */
   notices?: string[];
   /** 매칭 회원이 한 달에 낼 수 있는 한도의 합. 확정 시트가 초과를 셈한다. 연납·처리한 건은 null */

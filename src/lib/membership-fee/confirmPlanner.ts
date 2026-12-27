@@ -85,6 +85,8 @@ export interface RecordPlan {
   partialPaidMonth: YM | null;
   /** 채우는 달의 남은 금액. 채우지 않으면 null */
   partialRemaining: number | null;
+  /** 채우는 달에 더 넣을 수 있는 금액 (한도 − 월납 합). 부부 몫인 달은 남은 금액보다 크다. 채우지 않으면 null */
+  partialRoom: number | null;
   /** 확정할 달이 매칭 회원의 면제 기간에 걸릴 때의 사유 (대납이 면제 회원의 납부로 잡히지 않게 막는다) */
   exemptReason: string | null;
 }
@@ -229,6 +231,7 @@ function failedPlan(error: string, resolve = EMPTY_RESOLVE): RecordPlan {
     notices: [],
     partialPaidMonth: null,
     partialRemaining: null,
+    partialRoom: null,
     exemptReason: null,
   };
 }
@@ -338,6 +341,7 @@ export function planRecord(ctx: PlannerContext, input: PlanInput): RecordPlan {
     notices: fill?.kind === 'notice' ? [fill.notice] : [],
     partialPaidMonth: filling?.target.ym ?? null,
     partialRemaining: filling?.target.remaining ?? null,
+    partialRoom: filling?.target.room ?? null,
     exemptReason,
   };
 }

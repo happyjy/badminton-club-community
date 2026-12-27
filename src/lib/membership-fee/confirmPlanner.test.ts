@@ -464,6 +464,39 @@ describe('planRecord', () => {
       expect(plan.needsReview).toBe(false);
     });
 
+    it('부부 회원이 덜 낸 달의 남은 자리(일반 단가 − 낸 금액)와 같은 입금도 그 달을 채운다', () => {
+      // 2번(배우자 3번도 의무)이 12월에 20,000원을 냈다. 부부 몫으로는 2,500원, 한도로는 5,000원이 남았다
+      const context = ctx();
+      context.paidByMember = new Map([
+        [2, [{ year: 2026, month: 12, amount: 20000 }]],
+      ]);
+
+      const plan = planRecord(
+        context,
+        input({
+          memberIds: [2],
+          amount: 5000,
+          transactionDate: new Date(2026, 11, 20),
+        })
+      );
+
+      expect(plan.selections).toEqual([ym(2026, 12)]);
+      expect(plan.amounts).toEqual([5000]);
+      expect(plan.reviewReasons).toEqual([]);
+      expect(plan.needsReview).toBe(false);
+      expect(plan.notices).toEqual([]);
+      expect(plan.partialPaidMonth).toEqual(ym(2026, 12));
+      expect(plan.partialRemaining).toBe(2500);
+      expect(plan.partialRoom).toBe(5000);
+    });
+
+    it('일반 회원은 남은 자리가 남은 금액과 같다', () => {
+      const plan = planRecord(shortInMay(), deposit({ amount: 5000 }));
+
+      expect(plan.partialRemaining).toBe(5000);
+      expect(plan.partialRoom).toBe(5000);
+    });
+
     it('회비가 0원인 건(전부 회비가 아닌 금액)은 부족분을 채우지 않는다', () => {
       const plan = planRecord(
         shortInMay(),

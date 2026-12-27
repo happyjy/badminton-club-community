@@ -77,9 +77,14 @@ describe('shortfallMonths', () => {
     ]);
 
     expect(shortfallMonths(context, 1)).toEqual([
-      { ym: { year: 2025, month: 12 }, remaining: 15000, cap: 25000 },
-      { ym: { year: 2026, month: 2 }, remaining: 5000, cap: 25000 },
-      { ym: { year: 2026, month: 5 }, remaining: 5000, cap: 25000 },
+      {
+        ym: { year: 2025, month: 12 },
+        remaining: 15000,
+        cap: 25000,
+        room: 15000,
+      },
+      { ym: { year: 2026, month: 2 }, remaining: 5000, cap: 25000, room: 5000 },
+      { ym: { year: 2026, month: 5 }, remaining: 5000, cap: 25000, room: 5000 },
     ]);
   });
 
@@ -90,7 +95,7 @@ describe('shortfallMonths', () => {
     ]);
 
     expect(shortfallMonths(context, 1)).toEqual([
-      { ym: { year: 2026, month: 6 }, remaining: 2084, cap: 25000 },
+      { ym: { year: 2026, month: 6 }, remaining: 2084, cap: 25000, room: 2084 },
     ]);
   });
 
@@ -124,11 +129,16 @@ describe('shortfallMonths', () => {
     ]);
   });
 
-  it('부부 몫인 달은 부부 몫과 비교해 남은 금액을 정한다', () => {
+  it('부부 몫인 달은 부부 몫과 비교해 남은 금액을 정하고, 더 넣을 수 있는 자리는 한도로 정한다', () => {
     const context = ctx([ym(2026, 5, 10000), ym(2026, 6, 22500)]);
 
     expect(shortfallMonths(context, 2)).toEqual([
-      { ym: { year: 2026, month: 5 }, remaining: 12500, cap: 25000 },
+      {
+        ym: { year: 2026, month: 5 },
+        remaining: 12500,
+        cap: 25000,
+        room: 15000,
+      },
     ]);
   });
 
