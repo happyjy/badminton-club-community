@@ -207,7 +207,8 @@ describe('fee-history — 칸과 납부', () => {
 
     const { body } = await get(1001, { year: '2026' });
     expect(body.data.months[2].leaveReason).toBe('병가');
-    expect(body.data.months[3].isCouple).toBe(false);
+    // 이력 시작(5월) 전 달도 부부 몫으로 본다 (입금 판정과 같은 규칙)
+    expect(body.data.months[3].isCouple).toBe(true);
     expect(body.data.months[4].isCouple).toBe(true);
   });
 
@@ -387,7 +388,7 @@ describe('fee-history — 확인 중 입금과 반영 시각', () => {
 });
 
 describe('fee-history — 요약과 연도', () => {
-  it('미납 요약과 월 회비 — 5월부터 부부', async () => {
+  it('미납 요약과 월 회비 — 5월에 기록된 부부도 앞선 달은 부부 몫', async () => {
     fakeDb.addMember({ id: 2, name: '라마바' });
     fakeDb.addCouple(1, 2, new Date(2026, 4, 1));
     for (let month = 1; month <= 9; month++) {
@@ -397,9 +398,9 @@ describe('fee-history — 요약과 연도', () => {
     // 10·11월이 미납 (오늘 11/20)
     expect(body.data.summary.unpaidCount).toBe(2);
     expect(body.data.summary.unpaidAmount).toBe(22500 * 2);
+    // 이력 시작(5월) 전 달도 부부 몫으로 본다 (입금 판정과 같은 규칙)
     expect(body.data.summary.monthlyFee).toEqual([
-      { fromMonth: 1, toMonth: 4, amount: 25000, isCouple: false },
-      { fromMonth: 5, toMonth: 12, amount: 22500, isCouple: true },
+      { fromMonth: 1, toMonth: 12, amount: 22500, isCouple: true },
     ]);
   });
 

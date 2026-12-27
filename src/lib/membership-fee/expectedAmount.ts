@@ -1,8 +1,4 @@
-import {
-  type CoupleHistoryRow,
-  wasCoupleAt,
-  yearMonthToStartedAt,
-} from './coupleHistory';
+import { type CoupleHistoryRow, partnerAt } from './coupleHistory';
 import { type ExemptionPeriod, isMonthExempt } from './exemption';
 import { isMonthObligated, type LeavePeriod } from './feeObligation';
 import { ratesForYear } from './feeRates';
@@ -13,6 +9,7 @@ import type { FeeRateSettings } from './transactionClassifier';
 export interface ExpectationContext {
   ratesByYear: Map<number, FeeRateSettings>;
   coupleHistories: CoupleHistoryRow[];
+  coupleGroups: { members: { clubMemberId: number }[] }[];
   memberStartAtMap: Map<number, Date | null>;
   memberLeftAtMap: Map<number, Date | null>;
   leaveMap: Map<number, LeavePeriod[]>;
@@ -41,25 +38,17 @@ export function monthExpectation(
   if (!picked) return null;
   const { regularMonthly, coupleMonthly } = picked.rates;
 
-  const couple = wasCoupleAt(
-    memberId,
-    yearMonthToStartedAt(ym.year, ym.month),
-    ctx.coupleHistories
-  );
+  const partnerId = partnerAt(memberId, ym, ctx);
   const partnerPays =
-    couple.isCouple &&
+    partnerId != null &&
     isMonthObligated(
       ym.year,
       ym.month,
-      ctx.memberStartAtMap.get(couple.partnerId) ?? null,
-      ctx.leaveMap.get(couple.partnerId) ?? [],
-      ctx.memberLeftAtMap.get(couple.partnerId) ?? null
+      ctx.memberStartAtMap.get(partnerId) ?? null,
+      ctx.leaveMap.get(partnerId) ?? [],
+      ctx.memberLeftAtMap.get(partnerId) ?? null
     ) &&
-    !isMonthExempt(
-      ctx.exemptionsByMember.get(couple.partnerId),
-      ym.year,
-      ym.month
-    );
+    !isMonthExempt(ctx.exemptionsByMember.get(partnerId), ym.year, ym.month);
 
   return partnerPays
     ? {

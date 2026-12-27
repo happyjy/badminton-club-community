@@ -50,6 +50,7 @@ const ctx = (
     [2, null],
     [3, null],
   ]),
+  coupleGroups: [],
   leaveMap: new Map(),
   exemptionsByMember: new Map(),
   paidByMember: new Map([

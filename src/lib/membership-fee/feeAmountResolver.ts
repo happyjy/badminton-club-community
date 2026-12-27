@@ -1,4 +1,4 @@
-import { type CoupleHistoryRow, wasCoupleAt } from './coupleHistory';
+import { type CoupleHistoryRow, partnerAt, wasCoupleAt } from './coupleHistory';
 import { type ExemptionPeriod, isMonthExempt } from './exemption';
 import { isMonthObligated, type LeavePeriod } from './feeObligation';
 import { kstYearMonth } from './kst';
@@ -103,11 +103,11 @@ function isCouplePayment(input: ResolveInput): boolean {
 function coupleShareOfSingle(input: ResolveInput): number | null {
   if (input.memberIds.length !== 1) return null;
   const [id] = input.memberIds;
-  const atTx = wasCoupleAt(id, input.txDate, input.coupleHistories);
-  if (!atTx.isCouple || atTx.partnerId == null) return null;
-  if (!isObligatedAtTx(atTx.partnerId, input)) return null;
   const { year, month } = kstYearMonth(input.txDate);
-  if (isMonthExempt(input.exemptionsByMember?.get(atTx.partnerId), year, month))
+  const partnerId = partnerAt(id, { year, month }, input);
+  if (partnerId == null) return null;
+  if (!isObligatedAtTx(partnerId, input)) return null;
+  if (isMonthExempt(input.exemptionsByMember?.get(partnerId), year, month))
     return null;
   return Math.floor(input.rates.coupleMonthly / 2);
 }

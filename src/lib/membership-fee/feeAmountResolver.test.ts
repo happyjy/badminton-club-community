@@ -88,6 +88,17 @@ describe('resolveFeeAmount', () => {
     expect(resolveFeeAmount(args).isCoupleRate).toBe(true);
   });
 
+  it('이력이 배우자 방향에만 있어도 부부 몫은 한 달 완납이다', () => {
+    const base = input([1], 22500);
+    expect(
+      resolveFeeAmount({
+        ...base,
+        coupleHistories: [base.coupleHistories[1]],
+        coupleGroups: [],
+      })
+    ).toMatchObject({ monthCount: 1, shortfall: false });
+  });
+
   it('부부 회원 한 명이 부부 몫(22,500원)을 내면 한 달 완납으로 본다', () => {
     expect(resolveFeeAmount(input([1], 22500))).toEqual({
       perMemberPerMonth: [22500],

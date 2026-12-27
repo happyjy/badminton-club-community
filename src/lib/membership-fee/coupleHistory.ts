@@ -77,3 +77,56 @@ export function yearMonthToEndedAt(year: number, month: number): Date {
 export function dateToYearMonth(d: Date): { year: number; month: number } {
   return { year: d.getFullYear(), month: d.getMonth() + 1 };
 }
+
+/**
+ * 그 달의 배우자. 입금 판정(`isCouplePayment`)의 "부부 한 쌍" 규칙만큼 넓게 본다.
+ * 1) 어느 방향이든 그 달에 걸친 이력 (여럿이면 startedAt이 가장 늦은 것)
+ * 2) 그 달 뒤에 시작한 이력 (기록보다 앞선 달) — 가장 이른 것
+ * 3) 이력이 아예 없고 2명짜리 부부 그룹에 속하면 그 상대
+ * 4) 아니면 null
+ */
+export function partnerAt(
+  memberId: number,
+  ym: { year: number; month: number },
+  couples: {
+    coupleHistories: CoupleHistoryRow[];
+    coupleGroups: { members: { clubMemberId: number }[] }[];
+  }
+): number | null {
+  const monthStart = yearMonthToStartedAt(ym.year, ym.month).getTime();
+  const monthEnd = yearMonthToEndedAt(ym.year, ym.month).getTime();
+  const mine = couples.coupleHistories
+    .filter(
+      (h) => h.clubMemberId === memberId || h.partnerClubMemberId === memberId
+    )
+    .map((h) => ({
+      h,
+      partner:
+        h.clubMemberId === memberId ? h.partnerClubMemberId : h.clubMemberId,
+    }));
+
+  const overlapping = mine
+    .filter(
+      ({ h }) =>
+        h.startedAt.getTime() <= monthEnd &&
+        (h.endedAt == null || h.endedAt.getTime() >= monthStart)
+    )
+    .sort((a, b) => b.h.startedAt.getTime() - a.h.startedAt.getTime());
+  if (overlapping.length > 0) return overlapping[0].partner;
+
+  const later = mine
+    .filter(({ h }) => h.startedAt.getTime() > monthEnd)
+    .sort((a, b) => a.h.startedAt.getTime() - b.h.startedAt.getTime());
+  if (later.length > 0) return later[0].partner;
+
+  if (mine.length > 0) return null;
+  const group = couples.coupleGroups.find(
+    (g) =>
+      g.members.length === 2 &&
+      g.members.some((m) => m.clubMemberId === memberId)
+  );
+  return (
+    group?.members.find((m) => m.clubMemberId !== memberId)?.clubMemberId ??
+    null
+  );
+}

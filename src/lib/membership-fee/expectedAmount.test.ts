@@ -63,6 +63,7 @@ function ctx(
       [1, null],
       [2, opts.left2 ?? null],
     ]),
+    coupleGroups: [],
     leaveMap: opts.leaves2 ?? new Map(),
     exemptionsByMember: opts.exemptions2 ?? new Map(),
   };
@@ -71,6 +72,29 @@ function ctx(
 const JUN = { year: 2026, month: 6 };
 
 describe('monthExpectation', () => {
+  const SHARE = { due: 22500, cap: 25000, isCoupleShare: true };
+
+  it('이력이 배우자 방향에만 있어도 부부 몫이다', () => {
+    const c = ctx();
+    c.coupleHistories = [c.coupleHistories[1]];
+    expect(monthExpectation(c, 1, JUN)).toEqual(SHARE);
+  });
+
+  it('이력 없이 2명 부부 그룹만 있어도 부부 몫이다', () => {
+    const c = ctx({ couple: false });
+    c.coupleGroups = [{ members: [{ clubMemberId: 1 }, { clubMemberId: 2 }] }];
+    expect(monthExpectation(c, 1, JUN)).toEqual(SHARE);
+  });
+
+  it('이력 시작 전 달도 부부 몫이다', () => {
+    const c = ctx();
+    c.coupleHistories = c.coupleHistories.map((h) => ({
+      ...h,
+      startedAt: new Date(2026, 6, 1),
+    }));
+    expect(monthExpectation(c, 1, JUN)).toEqual(SHARE);
+  });
+
   it('일반 회원은 일반 월 단가를 내야 하고 한도도 같다', () => {
     expect(monthExpectation(ctx({ couple: false }), 1, JUN)).toEqual({
       due: 25000,
