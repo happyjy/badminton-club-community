@@ -21,6 +21,8 @@ export interface FillSlot {
   room: number;
   /** 내야 할 금액 − 그 달 월납 합 (0 이상, `room` 이하). 이만큼 넣으면 그 달이 완납이다 */
   dueRoom: number;
+  /** 이번 확정 전에 그 달에 낸 월납 합. 금액을 모르는 납부가 있으면 Infinity */
+  monthlySum: number;
   /** 그 달에 연납 납부가 있다 (연납 달은 채우지 않는다) */
   hasAnnual: boolean;
 }
@@ -29,6 +31,7 @@ export interface FillSlot {
  * 회원·달마다 칸을 만든다. 순서는 회원 우선, 달은 `selections` 순서다 (`applyPlan`의 칸 순서와 같다).
  * 금액을 모르는 월납이 있는 달은 다 낸 것으로 본다 (자리 없음).
  * `dueOf`가 없으면 내야 할 금액은 한도와 같다.
+ * 확정 전 월납 합(`monthlySum`)을 함께 실어, 부르는 쪽이 이미 다 낸 달(합 ≥ 내야 할 금액)을 알아보게 한다.
  */
 export function fillSlots(params: {
   memberIds: number[];
@@ -56,6 +59,7 @@ export function fillSlots(params: {
         limit,
         room,
         dueRoom: Math.min(room, Math.max(0, due - monthlySum)),
+        monthlySum,
         hasAnnual: inMonth.some((p) => p.period === 'ANNUAL'),
       };
     });

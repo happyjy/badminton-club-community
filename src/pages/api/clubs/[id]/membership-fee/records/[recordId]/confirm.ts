@@ -257,7 +257,15 @@ export default withAuth(async function handler(
           : (memberIndex, ym) => expectationOf(memberIndex, ym).due,
       });
 
-      const full = slots.filter((slot) => slot.hasAnnual || slot.room <= 0);
+      // 이미 다 낸 달은 고를 수 없다. 부부 몫인 달은 한도(일반 월 단가)에 자리가 남아도
+      // 앞서 낸 금액이 내야 할 금액(부부 몫)에 닿았으면 다 낸 달이다 (직접 추가와 같은 규칙).
+      // 이번 확정 안에서 빈 부부 몫 달을 한도까지 채우는 것(fillInOrder 3·4단계)은 그대로 둔다.
+      const full = slots.filter(
+        (slot) =>
+          slot.hasAnnual ||
+          slot.room <= 0 ||
+          (slot.monthlySum > 0 && slot.dueRoom <= 0)
+      );
       if (full.length > 0) {
         return res.status(400).json({
           error: alreadyPaidMessage(full.map((slot) => slot.ym)),

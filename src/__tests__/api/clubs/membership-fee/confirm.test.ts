@@ -865,6 +865,33 @@ describe('POST records/[recordId]/confirm', () => {
     expect(paymentsOf(1)).toEqual([]);
   });
 
+  it('부부 몫을 다 낸 달은 한도에 자리가 남아도 이미 납부된 달로 거절한다', async () => {
+    // 3 아자차의 6월은 부부 몫 22,500원을 다 냈다 (배우자 4 카타파도 6월에 의무다)
+    fakeDb.addPayment({ clubMemberId: 3, year: 2026, month: 6, amount: 22500 });
+    const id = matched({ memberIds: [3], amount: 22500 });
+
+    const res = await confirm(id, { year: 2026, months: [6] });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toBe('이미 납부된 월이 있습니다: 2026년 6월');
+    expect(paymentsOf(3)).toEqual([]);
+    expect(fakeDb.record(id)).toMatchObject({
+      status: 'MATCHED',
+      nonFeeAmount: 0,
+      nonFeeKind: null,
+    });
+  });
+
+  it('부부 몫을 다 내지 못한 달은 한도까지 채울 수 있다', async () => {
+    fakeDb.addPayment({ clubMemberId: 3, year: 2026, month: 6, amount: 20000 });
+    const id = matched({ memberIds: [3], amount: 5000 });
+
+    const res = await confirm(id, { year: 2026, months: [6] });
+
+    expect(res.statusCode).toBe(200);
+    expect(amountsIn(3, 2026, 6)).toEqual([20000, 5000]);
+  });
+
   it('부부 회원 한 명이 부부 몫 두 달 치를 내면 두 달을 부부 몫씩 채운다', async () => {
     // 3 아자차의 배우자 4 카타파도 6·7월에 의무다
     const id = matched({ memberIds: [3], amount: 45000 });
