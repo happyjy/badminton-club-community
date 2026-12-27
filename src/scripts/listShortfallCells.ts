@@ -7,9 +7,10 @@
  *
  * DB에 아무것도 쓰지 않는다(조회만). 끝나면 연결을 닫는다.
  * 대시보드와 같은 계산(`loadMemberYearData` → `buildMemberYearStatus`)을 쓴다.
+ * 운영 서버와 같은 수를 보려면 운영과 같은 시간대(UTC)로 돌린다(`TZ=UTC`). 의무 시작월 등 일부 월 계산이 프로세스 시간대를 따른다.
  *
  * 실행:
- *   NODE_PATH=$PWD/node_modules npx tsx -r dotenv/config src/scripts/listShortfallCells.ts 2026
+ *   TZ=UTC NODE_PATH=$PWD/node_modules npx tsx -r dotenv/config src/scripts/listShortfallCells.ts 2026
  *   (클럽을 하나로 좁히려면 뒤에 클럽 id를 더한다: ... 2026 1)
  *
  * 출력: 한 줄에 한 칸 — 회원 id · 이름 · 연-월 · 낸 금액 · 남은 금액

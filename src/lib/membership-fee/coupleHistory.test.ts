@@ -219,4 +219,46 @@ describe('partnerAt', () => {
     const groups = [{ members: [{ clubMemberId: 1 }, { clubMemberId: 2 }] }];
     expect(at(1, MAY, rows, groups)).toBeNull();
   });
+
+  /**
+   * 운영 DB의 이력 시각은 저장한 곳마다 형태가 다르다. 서버(UTC)와 개발 PC(한국 시각)가
+   * 같은 달로 읽도록, 프로세스 시간대가 아니라 저장된 순간(UTC)으로 고정해 본다.
+   */
+  describe('저장된 시각의 형태와 프로세스 시간대에 상관없이 같은 달로 읽는다', () => {
+    const ym = (year: number, month: number) => ({ year, month });
+    const since = (iso: string) => [row(1, 2, new Date(iso))];
+    const until = (iso: string) => [
+      row(1, 2, new Date('2025-01-01T00:00:00.000Z'), new Date(iso)),
+    ];
+
+    it('한국 시각 월초에 시작한 이력 (백필, 2026-01-01 00:00 KST)', () => {
+      const rows = since('2025-12-31T15:00:00.000Z');
+      expect(at(1, ym(2025, 12), rows)).toBeNull();
+      expect(at(1, ym(2026, 1), rows)).toBe(2);
+    });
+
+    it('한국 시각 월말에 끝난 이력 (백필, 2026-03-31 23:59:59.999 KST)', () => {
+      const rows = until('2026-03-31T14:59:59.999Z');
+      expect(at(1, ym(2026, 3), rows)).toBe(2);
+      expect(at(1, ym(2026, 4), rows)).toBeNull();
+    });
+
+    it('UTC 월초에 시작한 이력 (관리 화면 API)', () => {
+      const rows = since('2026-05-01T00:00:00.000Z');
+      expect(at(1, ym(2026, 4), rows)).toBeNull();
+      expect(at(1, ym(2026, 5), rows)).toBe(2);
+    });
+
+    it('UTC 월말에 끝난 이력 (관리 화면 API)', () => {
+      const rows = until('2026-05-31T23:59:59.999Z');
+      expect(at(1, ym(2026, 5), rows)).toBe(2);
+      expect(at(1, ym(2026, 6), rows)).toBeNull();
+    });
+
+    it('달 중간에 시작한 이력 (부부 그룹을 만든 시각)', () => {
+      const rows = [row(1, 2, new Date(Date.UTC(2026, 4, 10, 15, 29, 13)))];
+      expect(at(1, ym(2026, 4), rows)).toBeNull();
+      expect(at(1, ym(2026, 5), rows)).toBe(2);
+    });
+  });
 });
