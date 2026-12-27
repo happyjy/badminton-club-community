@@ -1,18 +1,15 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 
 import { authorizeClubPermission } from '@/lib/clubAuth';
-import { feeRateSettingsFromTypes } from '@/lib/membership-fee/confirmPlanner';
-import {
-  wasCoupleAt,
-  yearMonthToStartedAt,
-} from '@/lib/membership-fee/coupleHistory';
-import { suggestedManualAmount } from '@/lib/membership-fee/manualPayment';
+import { loadPlannerContext } from '@/lib/membership-fee/confirmPlanner';
+import { monthExpectation } from '@/lib/membership-fee/expectedAmount';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/lib/session';
 
 /**
  * GET ?year=&month=: 직접 추가할 달의 기본 금액 (관리자).
- * 그 달에 부부였으면 부부 월 단가의 반, 아니면 일반 월 단가. 그 해 단가가 없으면 amount는 null.
+ * 덜 낸 달이면 남은 금액, 아니면 그 달에 내야 할 금액(부부 몫이면 부부 월 단가의 반, 아니면 일반 월 단가).
+ * 그 해 단가가 없으면 amount는 null.
  */
 export default withAuth(async function handler(
   req: NextApiRequest & { user: { id: number } },
@@ -66,32 +63,26 @@ export default withAuth(async function handler(
       });
     }
 
-    const [feeTypes, histories] = await Promise.all([
-      prisma.feeType.findMany({
-        where: { clubId },
-        include: { rates: true },
-      }),
-      prisma.coupleHistory.findMany({
-        where: { clubId, clubMemberId: member.id },
-        select: {
-          clubMemberId: true,
-          partnerClubMemberId: true,
-          startedAt: true,
-          endedAt: true,
-        },
+    const [ctx, paid] = await Promise.all([
+      loadPlannerContext(prisma, clubId),
+      prisma.membershipPayment.findMany({
+        where: { clubMemberId: member.id, year, month },
+        select: { amount: true },
       }),
     ]);
-    const rates = feeRateSettingsFromTypes(feeTypes, year);
-    const { isCouple } = wasCoupleAt(
-      member.id,
-      yearMonthToStartedAt(year, month),
-      histories
-    );
+    const expected = monthExpectation(ctx, member.id, { year, month });
+    const paidSum = paid.reduce((sum, row) => sum + row.amount, 0);
+    // 덜 낸 달이면 남은 금액, 아니면 그 달에 내야 할 금액
+    const amount = expected
+      ? paidSum > 0 && paidSum < expected.due
+        ? expected.due - paidSum
+        : expected.due
+      : null;
 
     return res.status(200).json({
       data: {
-        amount: rates ? suggestedManualAmount(rates, isCouple) : null,
-        isCouple,
+        amount,
+        isCouple: expected?.isCoupleShare ?? false,
       },
       status: 200,
       message: '기본 금액을 계산했습니다',

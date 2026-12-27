@@ -134,6 +134,7 @@ describe('visibleMonths', () => {
     status,
     leaveReason: null,
     isCouple: false,
+    shortfall: null,
     payments: Array.from({ length: paymentCount }, () => ({
       amount: 25000,
       transactionDate: null,

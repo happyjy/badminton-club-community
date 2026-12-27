@@ -208,9 +208,16 @@ export function MemberFeeHistoryView({
                   : undefined
               }
               trailing={
-                <StatusChip domain="feeMonth" status={month.status}>
-                  {MONTH_STATUS_LABEL[month.status]}
-                </StatusChip>
+                <span className="flex items-center gap-2">
+                  {month.status === 'PARTIAL' && month.shortfall != null && (
+                    <span className="text-footnote text-secondary">
+                      부족 {won(month.shortfall)}
+                    </span>
+                  )}
+                  <StatusChip domain="feeMonth" status={month.status}>
+                    {MONTH_STATUS_LABEL[month.status]}
+                  </StatusChip>
+                </span>
               }
             />
           );

@@ -3,7 +3,6 @@ import { describe, expect, it } from '@jest/globals';
 import {
   manualPaymentBlockReason as block,
   type ManualPaymentTarget,
-  suggestedManualAmount,
 } from './manualPayment';
 
 /** 2026년 1월부터 의무인 활동 회원. 휴회·면제·납부 없음 */
@@ -26,13 +25,52 @@ describe('manualPaymentBlockReason', () => {
 
   it('이미 납부가 있는 달은 막는다', () => {
     expect(
-      block(target({ paidMonths: [{ year: 2026, month: 9 }] }), 2026, 9)
+      block(
+        target({ paidMonths: [{ year: 2026, month: 9, amount: 25000 }] }),
+        2026,
+        9
+      )
     ).toBe('이미 납부가 있는 달입니다');
+  });
+
+  it('부족한 달에는 한도까지 직접 추가할 수 있다', () => {
+    const partial = target({
+      paidMonths: [{ year: 2026, month: 5, amount: 20000 }],
+    });
+    expect(block(partial, 2026, 5, { amount: 5000, cap: 25000 })).toBeNull();
+  });
+
+  it('한도를 넘으면 더 넣을 수 있는 금액을 알린다', () => {
+    const partial = target({
+      paidMonths: [{ year: 2026, month: 5, amount: 20000 }],
+    });
+    expect(block(partial, 2026, 5, { amount: 10000, cap: 25000 })).toBe(
+      '이 달에 더 넣을 수 있는 금액은 5,000원입니다'
+    );
+  });
+
+  it('한도가 없거나 이미 한도까지 찼으면 지금 문구로 막는다', () => {
+    const partial = target({
+      paidMonths: [{ year: 2026, month: 5, amount: 20000 }],
+    });
+    expect(block(partial, 2026, 5, { amount: 5000, cap: null })).toBe(
+      '이미 납부가 있는 달입니다'
+    );
+    const full = target({
+      paidMonths: [{ year: 2026, month: 5, amount: 25000 }],
+    });
+    expect(block(full, 2026, 5, { amount: 1000, cap: 25000 })).toBe(
+      '이미 납부가 있는 달입니다'
+    );
   });
 
   it('다른 해의 같은 달 납부는 막지 않는다', () => {
     expect(
-      block(target({ paidMonths: [{ year: 2025, month: 9 }] }), 2026, 9)
+      block(
+        target({ paidMonths: [{ year: 2025, month: 9, amount: 25000 }] }),
+        2026,
+        9
+      )
     ).toBeNull();
   });
 
@@ -74,20 +112,5 @@ describe('manualPaymentBlockReason', () => {
         9
       )
     ).toBe('면제 기간인 달입니다');
-  });
-});
-
-describe('suggestedManualAmount', () => {
-  const rates = {
-    regularMonthly: 25000,
-    coupleMonthly: 45000,
-    regularAnnual: null,
-    coupleAnnual: null,
-    joiningFeeAmounts: [],
-  };
-
-  it('기본 금액은 일반 월 단가, 부부면 부부 월 단가의 반이다', () => {
-    expect(suggestedManualAmount(rates, false)).toBe(25000);
-    expect(suggestedManualAmount(rates, true)).toBe(22500);
   });
 });

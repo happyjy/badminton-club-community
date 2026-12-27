@@ -27,6 +27,7 @@ const month = (
   status,
   leaveReason: null,
   isCouple: false,
+  shortfall: null,
   payments: [],
   ...over,
 });
@@ -63,6 +64,7 @@ const history = (over: Partial<MemberFeeHistory> = {}): MemberFeeHistory => ({
     }),
     month(5, 'PAID', {
       isCouple: true,
+      shortfall: null,
       payments: [payment({ amount: 22500 })],
     }),
     month(6, 'EXEMPT', { payments: [payment()] }),
@@ -213,6 +215,19 @@ describe('MemberFeeHistoryView', () => {
   it('보일 달이 하나도 없으면 빈 상자 대신 안내 줄을 보인다', () => {
     renderView({ months: [month(1, 'NONE'), month(12, 'FUTURE')] });
     expect(screen.getByText('이 해에는 회비를 낼 달이 없어요')).toBeTruthy();
+  });
+
+  it('부족한 달은 부족 칩 옆에 남은 금액을 보인다', () => {
+    renderView({
+      months: [
+        month(5, 'PARTIAL', {
+          shortfall: 5000,
+          payments: [payment({ amount: 20000 })],
+        }),
+      ],
+    });
+    expect(screen.getByText('부족 5,000원')).toBeTruthy();
+    expect(screen.getByText('부족')).toBeTruthy();
   });
 
   it('단가가 없으면 월 회비 줄을 숨긴다', () => {

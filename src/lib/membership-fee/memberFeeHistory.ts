@@ -1,8 +1,8 @@
 import { kstYearMonth } from './kst';
-import { MANUAL_PAYMENT_REASONS, suggestedManualAmount } from './manualPayment';
+import { MANUAL_PAYMENT_REASONS } from './manualPayment';
 
+import type { MonthExpectation } from './expectedAmount';
 import type { MemberYearStatus } from './memberYearStatus';
-import type { FeeRateSettings } from './transactionClassifier';
 
 /**
  * 회원 한 명의 납부 이력 화면(내 회비·회원 상세)에 쓰는 계산.
@@ -18,9 +18,9 @@ export interface MonthlyFeeRange {
 }
 
 export interface FeeHistorySummary {
-  /** 그 해 칸 상태가 미납인 달 수 (대시보드와 같은 기준) */
+  /** 그 해 칸 상태가 미납이거나 부족인 달 수 (대시보드와 같은 기준) */
   unpaidCount: number;
-  /** 미납 달의 기준 금액 합. 그 해 단가가 없으면 null */
+  /** 미납 달의 기준 금액과 부족한 달의 남은 금액의 합. 그 해 단가가 없으면 null */
   unpaidAmount: number | null;
   monthlyFee: MonthlyFeeRange[];
 }
@@ -29,37 +29,47 @@ const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
 /**
  * 그 해의 미납 요약과 월 회비 구간.
- * 한 달의 기준 금액은 직접 추가의 기본 금액과 같다(부부면 부부 월 단가의 반).
+ * 한 달의 기준 금액(`due`)은 직접 추가의 추천 금액과 같다(부부 몫이면 부부 월 단가의 반).
+ * 부족한 달은 미납 달 수에 들어가고, 금액은 남은 금액만 더한다.
  */
 export function buildFeeSummary(
-  status: Pick<MemberYearStatus, 'cells' | 'obligationMonths' | 'exemptMonths'>,
-  rates: FeeRateSettings | null,
-  isCoupleAt: (month: number) => boolean
+  status: Pick<
+    MemberYearStatus,
+    'cells' | 'obligationMonths' | 'exemptMonths' | 'shortfalls'
+  >,
+  expectationOf: (month: number) => MonthExpectation | null
 ): FeeHistorySummary {
-  const amountOf = (month: number) =>
-    rates ? suggestedManualAmount(rates, isCoupleAt(month)) : 0;
-
   const unpaidMonths = MONTHS.filter(
-    (month) => status.cells[month] === 'UNPAID'
+    (month) =>
+      status.cells[month] === 'UNPAID' || status.cells[month] === 'PARTIAL'
   );
-  const unpaidAmount = rates
-    ? unpaidMonths.reduce((sum, month) => sum + amountOf(month), 0)
-    : null;
+  // 단가는 해마다 정해져 있어, 한 달이 비면 그 해 단가가 없는 것이다
+  let unpaidAmount: number | null = expectationOf(1) ? 0 : null;
+  for (const month of unpaidMonths) {
+    const expected = expectationOf(month);
+    if (!expected || unpaidAmount == null) {
+      unpaidAmount = null;
+      break;
+    }
+    unpaidAmount +=
+      status.cells[month] === 'PARTIAL'
+        ? (status.shortfalls[month] ?? 0)
+        : expected.due;
+  }
 
   const monthlyFee: MonthlyFeeRange[] = [];
-  if (rates) {
-    const chargeable = [...status.obligationMonths]
-      .filter((month) => !status.exemptMonths.includes(month))
-      .sort((a, b) => a - b);
-    for (const month of chargeable) {
-      const amount = amountOf(month);
-      const isCouple = isCoupleAt(month);
-      const last = monthlyFee[monthlyFee.length - 1];
-      if (last && last.amount === amount && last.isCouple === isCouple) {
-        last.toMonth = month;
-      } else {
-        monthlyFee.push({ fromMonth: month, toMonth: month, amount, isCouple });
-      }
+  const chargeable = [...status.obligationMonths]
+    .filter((month) => !status.exemptMonths.includes(month))
+    .sort((a, b) => a - b);
+  for (const month of chargeable) {
+    const expected = expectationOf(month);
+    if (!expected) continue;
+    const { due: amount, isCoupleShare: isCouple } = expected;
+    const last = monthlyFee[monthlyFee.length - 1];
+    if (last && last.amount === amount && last.isCouple === isCouple) {
+      last.toMonth = month;
+    } else {
+      monthlyFee.push({ fromMonth: month, toMonth: month, amount, isCouple });
     }
   }
 

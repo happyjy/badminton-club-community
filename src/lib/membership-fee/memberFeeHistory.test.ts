@@ -7,16 +7,17 @@ import {
   visibleManualReason,
 } from './memberFeeHistory';
 
+import type { MonthExpectation } from './expectedAmount';
 import type { CellStatus } from './memberYearStatus';
-import type { FeeRateSettings } from './transactionClassifier';
 
-const RATES: FeeRateSettings = {
-  regularMonthly: 25000,
-  coupleMonthly: 45000,
-  regularAnnual: null,
-  coupleAnnual: null,
-  joiningFeeAmounts: [],
-};
+/** 일반 25,000원·부부 몫 22,500원 */
+const expectationOf =
+  (isCouple: (month: number) => boolean) =>
+  (month: number): MonthExpectation => ({
+    due: isCouple(month) ? 22500 : 25000,
+    cap: 25000,
+    isCoupleShare: isCouple(month),
+  });
 
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const cellsOf = (
@@ -34,9 +35,9 @@ describe('buildFeeSummary — 미납 요약', () => {
         cells: cellsOf('NONE', { 1: 'PAID', 2: 'UNPAID', 6: 'UNPAID' }),
         obligationMonths: [1, 2, 6],
         exemptMonths: [],
+        shortfalls: {},
       },
-      RATES,
-      (month) => month >= 6
+      expectationOf((month) => month >= 6)
     );
     expect(summary.unpaidCount).toBe(2);
     expect(summary.unpaidAmount).toBe(25000 + 22500);
@@ -44,9 +45,13 @@ describe('buildFeeSummary — 미납 요약', () => {
 
   it('미납이 없으면 0달·0원', () => {
     const summary = buildFeeSummary(
-      { cells: cellsOf('PAID'), obligationMonths: MONTHS, exemptMonths: [] },
-      RATES,
-      () => false
+      {
+        cells: cellsOf('PAID'),
+        obligationMonths: MONTHS,
+        exemptMonths: [],
+        shortfalls: {},
+      },
+      expectationOf(() => false)
     );
     expect(summary.unpaidCount).toBe(0);
     expect(summary.unpaidAmount).toBe(0);
@@ -58,9 +63,9 @@ describe('buildFeeSummary — 미납 요약', () => {
         cells: cellsOf('NONE', { 3: 'UNPAID' }),
         obligationMonths: [3],
         exemptMonths: [],
+        shortfalls: {},
       },
-      null,
-      () => false
+      () => null
     );
     expect(summary).toEqual({
       unpaidCount: 1,
@@ -73,9 +78,13 @@ describe('buildFeeSummary — 미납 요약', () => {
 describe('buildFeeSummary — 월 회비 구간', () => {
   it('한 가지 금액이면 한 구간', () => {
     const summary = buildFeeSummary(
-      { cells: cellsOf('PAID'), obligationMonths: MONTHS, exemptMonths: [] },
-      RATES,
-      () => false
+      {
+        cells: cellsOf('PAID'),
+        obligationMonths: MONTHS,
+        exemptMonths: [],
+        shortfalls: {},
+      },
+      expectationOf(() => false)
     );
     expect(summary.monthlyFee).toEqual([
       { fromMonth: 1, toMonth: 12, amount: 25000, isCouple: false },
@@ -84,9 +93,13 @@ describe('buildFeeSummary — 월 회비 구간', () => {
 
   it('해 중간에 부부가 되면 월 회비가 두 구간으로 나뉜다', () => {
     const summary = buildFeeSummary(
-      { cells: cellsOf('PAID'), obligationMonths: MONTHS, exemptMonths: [] },
-      RATES,
-      (month) => month >= 5
+      {
+        cells: cellsOf('PAID'),
+        obligationMonths: MONTHS,
+        exemptMonths: [],
+        shortfalls: {},
+      },
+      expectationOf((month) => month >= 5)
     );
     expect(summary.monthlyFee).toEqual([
       { fromMonth: 1, toMonth: 4, amount: 25000, isCouple: false },
@@ -100,9 +113,9 @@ describe('buildFeeSummary — 월 회비 구간', () => {
         cells: cellsOf('PAID'),
         obligationMonths: [1, 2, 5, 6, 7, 8, 9, 10, 11, 12],
         exemptMonths: [11, 12],
+        shortfalls: {},
       },
-      RATES,
-      () => false
+      expectationOf(() => false)
     );
     expect(summary.monthlyFee).toEqual([
       { fromMonth: 1, toMonth: 10, amount: 25000, isCouple: false },
@@ -111,11 +124,51 @@ describe('buildFeeSummary — 월 회비 구간', () => {
 
   it('의무월이 없으면 빈 목록', () => {
     const summary = buildFeeSummary(
-      { cells: cellsOf('NONE'), obligationMonths: [], exemptMonths: [] },
-      RATES,
-      () => false
+      {
+        cells: cellsOf('NONE'),
+        obligationMonths: [],
+        exemptMonths: [],
+        shortfalls: {},
+      },
+      expectationOf(() => false)
     );
     expect(summary.monthlyFee).toEqual([]);
+  });
+});
+
+describe('buildFeeSummary — 부족한 달', () => {
+  it('부족한 달은 미납 요약에 들어가고 남은 금액만 더한다', () => {
+    const summary = buildFeeSummary(
+      {
+        cells: cellsOf('NONE', { 5: 'PARTIAL', 6: 'UNPAID' }),
+        obligationMonths: [5, 6],
+        exemptMonths: [],
+        shortfalls: { 5: 5000 },
+      },
+      expectationOf(() => false)
+    );
+    expect(summary.unpaidCount).toBe(2);
+    expect(summary.unpaidAmount).toBe(5000 + 25000);
+  });
+
+  it('배우자가 휴회인 달의 월 회비는 일반 단가다', () => {
+    const summary = buildFeeSummary(
+      {
+        cells: cellsOf('PAID'),
+        obligationMonths: MONTHS,
+        exemptMonths: [],
+        shortfalls: {},
+      },
+      (month) =>
+        month === 6
+          ? { due: 25000, cap: 25000, isCoupleShare: false }
+          : { due: 22500, cap: 25000, isCoupleShare: true }
+    );
+    expect(summary.monthlyFee).toEqual([
+      { fromMonth: 1, toMonth: 5, amount: 22500, isCouple: true },
+      { fromMonth: 6, toMonth: 6, amount: 25000, isCouple: false },
+      { fromMonth: 7, toMonth: 12, amount: 22500, isCouple: true },
+    ]);
   });
 });
 

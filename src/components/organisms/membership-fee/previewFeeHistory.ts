@@ -18,6 +18,7 @@ const paid = (
   status: 'PAID',
   leaveReason: null,
   isCouple: false,
+  shortfall: null,
   payments: [
     {
       amount: 25000,
@@ -54,6 +55,7 @@ export const PREVIEW_FEE_HISTORY: MemberFeeHistory = {
       status: 'LEAVE',
       leaveReason: '병가',
       isCouple: false,
+      shortfall: null,
       payments: [],
     },
     paid(4, '2026-04-01T01:00:00.000Z', {
@@ -80,6 +82,7 @@ export const PREVIEW_FEE_HISTORY: MemberFeeHistory = {
       status: 'UNPAID',
       leaveReason: null,
       isCouple: true,
+      shortfall: null,
       payments: [],
     },
     {
@@ -87,6 +90,7 @@ export const PREVIEW_FEE_HISTORY: MemberFeeHistory = {
       status: 'FUTURE',
       leaveReason: null,
       isCouple: true,
+      shortfall: null,
       payments: [],
     },
   ],

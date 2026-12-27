@@ -228,8 +228,10 @@ export interface FeeHistoryMonth {
   month: number;
   status: CellStatus;
   leaveReason: string | null;
-  /** 그 달 1일에 부부였는가 */
+  /** 그 달 내야 할 금액이 부부 몫인가 (배우자가 휴회·면제·탈퇴면 아니다) */
   isCouple: boolean;
+  /** 부족한 달(PARTIAL)의 남은 금액. 그 밖의 달은 null */
+  shortfall: number | null;
   payments: FeeHistoryPayment[];
 }
 
