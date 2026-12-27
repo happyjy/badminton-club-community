@@ -9,6 +9,7 @@ import { withAuth } from '@/lib/session';
 /**
  * GET ?year=&month=: 직접 추가할 달의 기본 금액 (관리자).
  * 덜 낸 달이면 남은 금액, 아니면 그 달에 내야 할 금액(부부 몫이면 부부 월 단가의 반, 아니면 일반 월 단가).
+ * 연납이 있는 달은 금액을 비교하지 않는 달이라 덜 낸 달로 보지 않는다 (직접 추가도 그 달을 막는다).
  * 그 해 단가가 없으면 amount는 null.
  */
 export default withAuth(async function handler(
@@ -67,14 +68,15 @@ export default withAuth(async function handler(
       loadPlannerContext(prisma, clubId),
       prisma.membershipPayment.findMany({
         where: { clubMemberId: member.id, year, month },
-        select: { amount: true },
+        select: { amount: true, period: true },
       }),
     ]);
     const expected = monthExpectation(ctx, member.id, { year, month });
     const paidSum = paid.reduce((sum, row) => sum + row.amount, 0);
+    const hasAnnual = paid.some((row) => row.period === 'ANNUAL');
     // 덜 낸 달이면 남은 금액, 아니면 그 달에 내야 할 금액
     const amount = expected
-      ? paidSum > 0 && paidSum < expected.due
+      ? !hasAnnual && paidSum > 0 && paidSum < expected.due
         ? expected.due - paidSum
         : expected.due
       : null;

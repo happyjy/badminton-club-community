@@ -326,6 +326,21 @@ describe('직접 추가의 기본 금액', () => {
     expect(res.body.data.amount).toBe(5000);
   });
 
+  it('연납으로 낸 달은 남은 금액을 미리 채우지 않고 그 달에 내야 할 금액을 준다', async () => {
+    fakeDb.addPayment({
+      clubMemberId: 1,
+      year: 2026,
+      month: 5,
+      amount: 22916,
+      period: 'ANNUAL',
+    });
+
+    const res = await suggest({ year: '2026', month: '5' });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.amount).toBe(25000);
+  });
+
   it('그 해 단가가 없으면 금액을 비운다', async () => {
     const res = await suggest({ year: '2025', month: '1' });
 
