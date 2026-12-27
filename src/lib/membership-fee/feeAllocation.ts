@@ -4,7 +4,8 @@ import type { PaidMonth } from './confirmPlanner';
  * 재무가 고른 달에 입금을 어떻게 나눠 넣을지 정한다 (스펙 5.3).
  * 고른 달을 앞에서부터 그 달 한도까지 채우고, 다 채우고 남는 금액은 초과로 남긴다.
  * 내야 할 금액이 한도보다 작은 달(부부 몫)이 있으면 모든 칸을 내야 할 금액까지 먼저 채운다.
- * 맞게 낸 달이 부족으로 보이지 않게 하려는 것이다.
+ * 맞게 낸 달이 부족으로 보이지 않게 하려는 것이다. 같은 이유로, 여러 명 입금에서 한 사람 칸에
+ * 남은 몫은 초과로 남기기 전에 덜 찬 다른 사람 칸에 넣는다.
  */
 
 type YM = { year: number; month: number };
@@ -62,9 +63,13 @@ export function fillSlots(params: {
 }
 
 /**
- * 회원마다 자기 몫(`shares[memberIndex]`)을 자기 칸에 앞에서부터 넣는다. 두 번 돈다.
- *  1) 칸마다 `dueRoom`(없으면 `room`)까지 — 고른 달을 먼저 완납으로 만든다.
- *  2) 남은 몫을 다시 앞 칸부터 `room`까지.
+ * 회원마다 자기 몫(`shares[memberIndex]`)을 자기 칸에 앞에서부터 넣는다. 네 번 돈다.
+ *  1) 자기 몫으로 자기 칸을 `dueRoom`(없으면 `room`)까지 — 고른 달을 먼저 완납으로 만든다.
+ *  2) 남은 몫을 모아 아직 `dueRoom`에 못 미친 칸에 앞 칸부터 — 여러 명 입금에서 한 사람 칸에
+ *     남은 몫이 덜 찬 다른 사람 칸으로 간다. 몫은 앞 회원의 것부터 쓴다.
+ *  3) 남은 자기 몫으로 자기 칸을 `room`까지.
+ *  4) 남은 몫을 모아 아직 `room`에 못 미친 칸에 앞 칸부터.
+ * 회원 1명이거나 회원마다 자기 칸에 몫이 맞으면 2)·4)는 넣을 것이 없다.
  * 몫이 먼저 떨어지면 뒤 칸은 덜 채워지거나 0원이다. `amounts`는 `slots`와 같은 순서이고,
  * `leftover`는 칸을 다 채우고 남은 몫의 합이다.
  */
@@ -72,17 +77,29 @@ export function fillInOrder(
   shares: number[],
   slots: { memberIndex: number; room: number; dueRoom?: number }[]
 ): { amounts: number[]; leftover: number } {
+  type Slot = (typeof slots)[number];
   const left = [...shares];
   const amounts = slots.map(() => 0);
-  const fillUpTo = (upTo: (slot: (typeof slots)[number]) => number) =>
+  const fillUpTo = (
+    upTo: (slot: Slot) => number,
+    payers: (slot: Slot) => number[]
+  ) =>
     slots.forEach((slot, k) => {
-      const share = left[slot.memberIndex] ?? 0;
-      const amount = Math.max(0, Math.min(upTo(slot) - amounts[k], share));
-      amounts[k] += amount;
-      left[slot.memberIndex] = share - amount;
+      for (const payer of payers(slot)) {
+        const share = left[payer] ?? 0;
+        const amount = Math.max(0, Math.min(upTo(slot) - amounts[k], share));
+        amounts[k] += amount;
+        left[payer] = share - amount;
+      }
     });
+  const toDue = (slot: Slot) => Math.min(slot.dueRoom ?? slot.room, slot.room);
+  const toRoom = (slot: Slot) => slot.room;
+  const own = (slot: Slot) => [slot.memberIndex];
+  const anyone = () => shares.map((_, payer) => payer);
 
-  fillUpTo((slot) => Math.min(slot.dueRoom ?? slot.room, slot.room));
-  fillUpTo((slot) => slot.room);
+  fillUpTo(toDue, own);
+  fillUpTo(toDue, anyone);
+  fillUpTo(toRoom, own);
+  fillUpTo(toRoom, anyone);
   return { amounts, leftover: left.reduce((sum, share) => sum + share, 0) };
 }

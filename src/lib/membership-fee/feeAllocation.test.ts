@@ -58,6 +58,35 @@ describe('fillInOrder', () => {
     });
   });
 
+  describe('여러 명의 몫', () => {
+    // A는 그 달에 2,500원 남았고 B는 비어 있다
+    const topUpA = { memberIndex: 0, room: 2500, dueRoom: 2500 };
+    const emptyB = { memberIndex: 1, room: 22500, dueRoom: 22500 };
+
+    it('한 사람 칸에 남은 몫은 덜 찬 다른 사람 칸에 넣는다', () => {
+      expect(fillInOrder([12500, 12500], [topUpA, emptyB])).toEqual({
+        amounts: [2500, 22500],
+        leftover: 0,
+      });
+    });
+
+    it('모두 내야 할 금액까지 채우고도 남으면 초과다', () => {
+      expect(fillInOrder([15000, 15000], [topUpA, emptyB])).toEqual({
+        amounts: [2500, 22500],
+        leftover: 5000,
+      });
+    });
+
+    it('내야 할 금액을 다 채운 뒤 남은 몫은 다른 사람 칸도 한도까지 넣는다', () => {
+      expect(
+        fillInOrder(
+          [15000, 15000],
+          [topUpA, { memberIndex: 1, room: 25000, dueRoom: 22500 }]
+        )
+      ).toEqual({ amounts: [2500, 25000], leftover: 2500 });
+    });
+  });
+
   it('몫이 모자라면 뒤 칸은 0원이다', () => {
     expect(
       fillInOrder(

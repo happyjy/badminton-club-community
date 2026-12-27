@@ -772,6 +772,22 @@ describe('POST records/[recordId]/confirm', () => {
     });
   });
 
+  it('여러 명 입금은 한 사람의 남은 몫으로 덜 찬 다른 사람 칸을 채운다', async () => {
+    // 3 아자차는 5월에 부부 몫 22,500원 가운데 20,000원을 냈고, 4 카타파는 비어 있다
+    fakeDb.addPayment({ clubMemberId: 3, year: 2026, month: 5, amount: 20000 });
+    const id = matched({ memberIds: [3, 4], amount: 25000 });
+
+    const res = await confirm(id, { year: 2026, months: [5] });
+
+    expect(res.statusCode).toBe(200);
+    expect(amountsIn(3, 2026, 5)).toEqual([20000, 2500]);
+    expect(amountsIn(4, 2026, 5)).toEqual([22500]);
+    expect(fakeDb.record(id)).toMatchObject({
+      nonFeeAmount: 0,
+      nonFeeKind: null,
+    });
+  });
+
   it('부부가 함께 낸 입금은 회원마다 부부 몫까지 넣고 남는 금액을 초과로 남긴다', async () => {
     const id = matched({ memberIds: [3, 4], amount: 50000 });
 
