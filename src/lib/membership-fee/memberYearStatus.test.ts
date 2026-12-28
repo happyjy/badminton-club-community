@@ -226,6 +226,18 @@ describe('buildMemberYearStatus — 대시보드가 쓰는 값', () => {
       positionOrder: 3,
     });
   });
+
+  it('dues에 달마다 내야 할 금액을 싣는다', () => {
+    expect(
+      status({
+        dueByMonth: new Map([
+          [1, 25000],
+          [2, 20000],
+        ]),
+      }).dues
+    ).toEqual({ 1: 25000, 2: 20000 });
+    expect(status().dues).toEqual({});
+  });
 });
 
 describe('sortForExport', () => {

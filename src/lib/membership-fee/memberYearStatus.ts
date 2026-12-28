@@ -60,6 +60,8 @@ export interface MemberYearStatus extends MemberPaymentStatus {
   cells: Record<number, CellStatus>;
   /** 부족한 달 → 남은 금액 */
   shortfalls: Record<number, number>;
+  /** 달 → 내야 할 금액 (`dueByMonth`를 그대로 옮긴다. 금액을 모르는 달은 키가 없다) */
+  dues: Record<number, number>;
   /** 처리하지 않은 초과가 있는 달 → 금액 */
   overpays: Record<number, number>;
   /** 휴회한 달의 사유 (없으면 null) */
@@ -200,6 +202,7 @@ export function buildMemberYearStatus(
     leftAtFormatted: leftAt ? yearMonthLabel(leftAt) : null,
     cells,
     shortfalls,
+    dues: Object.fromEntries(member.dueByMonth ?? []),
     overpays: Object.fromEntries(member.overpayByMonth ?? []),
     leaveReasons,
     orphanPaidMonths: MONTHS.filter(
