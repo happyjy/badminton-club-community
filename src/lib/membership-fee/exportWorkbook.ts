@@ -255,7 +255,7 @@ function writeMonthlyFeeSheet(
   });
   sheet.columns = [
     { width: 8 },
-    ...Array.from({ length: MONTHLY_COLUMNS - 1 }, () => ({ width: 16 })),
+    ...Array.from({ length: MONTHLY_COLUMNS - 1 }, () => ({ width: 21 })),
   ];
 
   sheet.mergeCells(TITLE_ROW, 1, TITLE_ROW, MONTHLY_COLUMNS);
