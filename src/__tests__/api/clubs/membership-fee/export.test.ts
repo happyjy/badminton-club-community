@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import ExcelJS from 'exceljs';
 
+import { kstDate } from '@/lib/membership-fee/kst';
 import handler from '@/pages/api/clubs/[id]/membership-fee/export';
 
 import { ADMIN_USER_ID, buildRes, CLUB_ID, fakeDb } from './fakeFeeDb';
@@ -121,6 +122,45 @@ describe('GET /api/clubs/[id]/membership-fee/export', () => {
     const { names } = await namesIn(res.body);
     expect(names).not.toContain('바코치');
     expect(names).toContain('가나다');
+  });
+
+  it('두 번째 시트에 그 해 월별 회비를 싣는다', async () => {
+    const recordId = fakeDb.addRecord({
+      status: 'CONFIRMED',
+      kind: 'FEE',
+      transactionDate: kstDate(2026, 1, 10),
+      amount: 50000,
+    });
+    fakeDb.addPayment({
+      clubMemberId: 1,
+      year: 2026,
+      month: 1,
+      paymentRecordId: recordId,
+    });
+    fakeDb.addPayment({
+      clubMemberId: 1,
+      year: 2026,
+      month: 2,
+      paymentRecordId: recordId,
+    });
+
+    const res = await exportYear('2026');
+
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(
+      res.body as Parameters<typeof workbook.xlsx.load>[0]
+    );
+    const sheet = workbook.worksheets[1];
+    expect(sheet.name).toBe('2026년 월별 회비');
+    let january = 0;
+    sheet.eachRow((row, number) => {
+      if (!january && row.getCell(1).value === '1월') january = number;
+    });
+    expect(
+      [1, 2, 3, 4, 5].map(
+        (column) => sheet.getRow(january).getCell(column).value
+      )
+    ).toEqual(['1월', 50000, 25000, 0, 25000]);
   });
 
   it('연도를 주지 않으면 올해 현황이다', async () => {
