@@ -72,6 +72,11 @@ export interface CollectionMonth {
   shortStaying: number;
   /** 덜 받은 돈 — 탈퇴한 회원 몫 */
   shortLeft: number;
+  /**
+   * 연납 할인분. 연납 칸도 월 회비(`due`)로 세므로 받은 돈에 이만큼이 더 들어 있다.
+   * 연납 몫이 내야 할 금액보다 크면 세지 않는다.
+   */
+  annualDiscount: number;
 }
 
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
@@ -105,6 +110,7 @@ export function summarizeCollection(
       received: 0,
       shortStaying: 0,
       shortLeft: 0,
+      annualDiscount: 0,
     };
     for (const row of rows) {
       const cell = row.cells[month];
@@ -123,6 +129,10 @@ export function summarizeCollection(
       summary.due += due;
       if (row.isLeft) summary.shortLeft += short;
       else summary.shortStaying += short;
+      const annual = row.annualPaid[month];
+      if (cell === 'PAID' && annual != null && annual < due) {
+        summary.annualDiscount += due - annual;
+      }
     }
     summary.received = summary.due - summary.shortStaying - summary.shortLeft;
     return summary;

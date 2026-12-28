@@ -163,6 +163,39 @@ describe('GET /api/clubs/[id]/membership-fee/export', () => {
     ).toEqual(['1월', 50000, 25000, 0, 25000]);
   });
 
+  it('연납 할인분을 걷힘 확인용 표 아래에 적는다', async () => {
+    const recordId = fakeDb.addRecord({
+      status: 'CONFIRMED',
+      kind: 'FEE',
+      transactionDate: kstDate(2026, 1, 5),
+      amount: 270000,
+    });
+    for (let month = 2; month <= 12; month++) {
+      fakeDb.addPayment({
+        clubMemberId: 1,
+        year: 2026,
+        month,
+        amount: 22500,
+        period: 'ANNUAL',
+        paymentRecordId: recordId,
+      });
+    }
+
+    const res = await exportYear('2026');
+
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(
+      res.body as Parameters<typeof workbook.xlsx.load>[0]
+    );
+    const lines: unknown[] = [];
+    workbook.worksheets[1].eachRow((row) => lines.push(row.getCell(1).value));
+    expect(
+      lines.some(
+        (line) => typeof line === 'string' && line.includes('연납 할인분')
+      )
+    ).toBe(true);
+  });
+
   it('연도를 주지 않으면 올해 현황이다', async () => {
     const res = await exportYear();
 

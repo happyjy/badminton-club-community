@@ -77,6 +77,7 @@ describe('summarizeCollection', () => {
       received: 20000,
       shortStaying: 30000,
       shortLeft: 0,
+      annualDiscount: 0,
     });
   });
 
@@ -120,6 +121,7 @@ describe('summarizeCollection', () => {
       received: 0,
       shortStaying: 0,
       shortLeft: 0,
+      annualDiscount: 0,
     });
   });
 
@@ -169,7 +171,54 @@ describe('summarizeCollection', () => {
       received: 0,
       shortStaying: 0,
       shortLeft: 0,
+      annualDiscount: 0,
     });
+  });
+
+  it('연납 회원은 월 회비로 세고, 할인분을 달마다 따로 센다', () => {
+    const result = summarizeCollection(
+      [
+        row({
+          paidMonths: new Set(MONTHS),
+          annualPaidMonths: new Set(MONTHS),
+          annualPaidAmounts: new Map(MONTHS.map((month) => [month, 22500])),
+        }),
+        row({
+          id: 2,
+          name: '김가온',
+          paidMonths: new Set([1]),
+          monthlyPaidAmounts: new Map([[1, 25000]]),
+        }),
+      ],
+      4
+    );
+
+    expect(result[0]).toMatchObject({
+      due: 50000,
+      received: 50000,
+      annualDiscount: 2500,
+    });
+    // 김가온은 2월부터 안 냈다. 할인분은 연납 칸에서만 센다
+    expect(result[1]).toMatchObject({
+      due: 50000,
+      shortStaying: 25000,
+      annualDiscount: 2500,
+    });
+  });
+
+  it('연납 몫이 내야 할 금액보다 크면 할인분으로 세지 않는다', () => {
+    const result = summarizeCollection(
+      [
+        row({
+          paidMonths: new Set([1]),
+          annualPaidMonths: new Set([1]),
+          annualPaidAmounts: new Map([[1, 30000]]),
+        }),
+      ],
+      4
+    );
+
+    expect(result[0]).toMatchObject({ annualDiscount: 0 });
   });
 });
 

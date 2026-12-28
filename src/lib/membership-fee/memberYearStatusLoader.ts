@@ -191,6 +191,7 @@ export async function loadMemberYearData(
   const paidMonthsOf = new Map<number, Set<number>>();
   const monthlyAmountsOf = new Map<number, Map<number, number>>();
   const annualMonthsOf = new Map<number, Set<number>>();
+  const annualAmountsOf = new Map<number, Map<number, number>>();
   const amountsByMonth = new Map<number, number>();
   const manualPayments = { count: 0, amount: 0 };
   for (const payment of payments) {
@@ -203,6 +204,13 @@ export async function loadMemberYearData(
         annualMonthsOf.get(payment.clubMemberId) ?? new Set<number>();
       annual.add(payment.month);
       annualMonthsOf.set(payment.clubMemberId, annual);
+      const annualAmounts =
+        annualAmountsOf.get(payment.clubMemberId) ?? new Map<number, number>();
+      annualAmounts.set(
+        payment.month,
+        (annualAmounts.get(payment.month) ?? 0) + payment.amount
+      );
+      annualAmountsOf.set(payment.clubMemberId, annualAmounts);
     } else {
       // 직접 추가한 월납도 낸 금액에 든다
       const amounts =
@@ -244,6 +252,8 @@ export async function loadMemberYearData(
         monthlyPaidAmounts:
           monthlyAmountsOf.get(member.id) ?? new Map<number, number>(),
         annualPaidMonths: annualMonthsOf.get(member.id) ?? new Set<number>(),
+        annualPaidAmounts:
+          annualAmountsOf.get(member.id) ?? new Map<number, number>(),
         dueByMonth,
         overpayByMonth:
           overpayByMember.get(member.id) ?? new Map<number, number>(),

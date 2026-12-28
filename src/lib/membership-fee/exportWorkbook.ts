@@ -354,4 +354,10 @@ function writeMonthlyFeeSheet(
     medium
   );
   collectionTotal.font = { bold: true };
+  const annualDiscount = sum(summary.collection, (m) => m.annualDiscount);
+  if (annualDiscount > 0) {
+    const cell = sheet.getRow(rowNumber++).getCell(1);
+    cell.value = `· 연납 회원도 월 회비로 세었습니다. 실제로 받은 돈은 연납 할인분 ${won(annualDiscount)}원만큼 적습니다`;
+    cell.font = { size: 9 };
+  }
 }

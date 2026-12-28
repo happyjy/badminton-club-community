@@ -287,7 +287,8 @@ const emptyBank = (month: number) => ({
 
 /** 반영일(4월)까지만 채운 요약. 숫자는 지어낸 것이다 */
 const monthly = (
-  notes: Partial<MonthlyFeeSummary['bankNotes']> = {}
+  notes: Partial<MonthlyFeeSummary['bankNotes']> = {},
+  annualDiscount = 0
 ): MonthlyFeeSummary => ({
   bank: [
     { month: 1, total: 300000, current: 25000, arrears: 0, advance: 275000 },
@@ -311,6 +312,7 @@ const monthly = (
       received: 20000,
       shortStaying: 30000,
       shortLeft: 0,
+      annualDiscount,
     },
     {
       month: 2,
@@ -319,6 +321,7 @@ const monthly = (
       received: 25000,
       shortStaying: 0,
       shortLeft: 0,
+      annualDiscount: 0,
     },
     {
       month: 3,
@@ -327,6 +330,7 @@ const monthly = (
       received: 0,
       shortStaying: 0,
       shortLeft: 25000,
+      annualDiscount: 0,
     },
     {
       month: 4,
@@ -335,6 +339,7 @@ const monthly = (
       received: 0,
       shortStaying: 0,
       shortLeft: 0,
+      annualDiscount: 0,
     },
     ...Array(8).fill(null),
   ],
@@ -516,6 +521,26 @@ describe('buildFeeStatusWorkbook — 월별 회비 시트', () => {
       30000,
       25000,
     ]);
+  });
+
+  it('연납 할인분이 있으면 걷힘 확인용 표 아래에 적는다', async () => {
+    const sheet = await monthlySheetOf(monthly({}, 2500));
+    const total = rowWith(sheet, COLLECTION_TITLE) + 14;
+
+    expect(sheet.getRow(total).getCell(1).value).toBe('합계');
+    expect(sheet.getRow(total + 1).getCell(1).value).toBe(
+      '· 연납 회원도 월 회비로 세었습니다. 실제로 받은 돈은 연납 할인분 2,500원만큼 적습니다'
+    );
+  });
+
+  it('연납 할인분이 없으면 그 줄을 쓰지 않는다', async () => {
+    const lines = columnA(await monthlySheetOf());
+
+    expect(
+      lines.some(
+        (line) => typeof line === 'string' && line.includes('연납 할인분')
+      )
+    ).toBe(false);
   });
 
   it('회원 이름을 싣지 않는다', async () => {

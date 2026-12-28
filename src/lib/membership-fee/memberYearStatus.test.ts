@@ -238,6 +238,20 @@ describe('buildMemberYearStatus — 대시보드가 쓰는 값', () => {
     ).toEqual({ 1: 25000, 2: 20000 });
     expect(status().dues).toEqual({});
   });
+
+  it('annualPaid에 연납으로 낸 달의 몫 금액을 싣는다', () => {
+    expect(
+      status({
+        paidMonths: new Set([3, 4]),
+        annualPaidMonths: new Set([3, 4]),
+        annualPaidAmounts: new Map([
+          [3, 22500],
+          [4, 22500],
+        ]),
+      }).annualPaid
+    ).toEqual({ 3: 22500, 4: 22500 });
+    expect(status().annualPaid).toEqual({});
+  });
 });
 
 describe('sortForExport', () => {

@@ -44,6 +44,8 @@ export interface MemberYearInput {
   monthlyPaidAmounts?: Map<number, number>;
   /** 연납으로 낸 달. 금액과 상관없이 완납이다 */
   annualPaidMonths?: Set<number>;
+  /** 달 → 연납 몫 금액 합. 연납 할인분을 셀 때 쓴다 */
+  annualPaidAmounts?: Map<number, number>;
   /** 달 → 내야 할 금액. 없는 달은 금액을 비교하지 않는다 */
   dueByMonth?: Map<number, number>;
   /** 달 → 처리하지 않은 초과 금액 (입금이 들어간 마지막 달에 싣는다) */
@@ -62,6 +64,8 @@ export interface MemberYearStatus extends MemberPaymentStatus {
   shortfalls: Record<number, number>;
   /** 달 → 내야 할 금액 (`dueByMonth`를 그대로 옮긴다. 금액을 모르는 달은 키가 없다) */
   dues: Record<number, number>;
+  /** 연납으로 낸 달 → 그 달 몫 금액 (`annualPaidAmounts`를 그대로 옮긴다) */
+  annualPaid: Record<number, number>;
   /** 처리하지 않은 초과가 있는 달 → 금액 */
   overpays: Record<number, number>;
   /** 휴회한 달의 사유 (없으면 null) */
@@ -203,6 +207,7 @@ export function buildMemberYearStatus(
     cells,
     shortfalls,
     dues: Object.fromEntries(member.dueByMonth ?? []),
+    annualPaid: Object.fromEntries(member.annualPaidAmounts ?? []),
     overpays: Object.fromEntries(member.overpayByMonth ?? []),
     leaveReasons,
     orphanPaidMonths: MONTHS.filter(
