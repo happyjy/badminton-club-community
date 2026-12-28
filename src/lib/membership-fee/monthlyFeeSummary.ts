@@ -1,12 +1,63 @@
 import { kstYearMonth } from './kst';
 import { type MemberYearStatus } from './memberYearStatus';
 
+import type {
+  NonFeeKind,
+  PaymentRecordKind,
+  PaymentRecordStatus,
+} from '@prisma/client';
+
 /**
  * 엑셀 「월별 회비」 시트의 숫자를 계산한다.
  * 설계: docs/superpowers/specs/2026-12-29-monthly-fee-sheet-design.md
  *
+ * - 결산용: 통장에 들어온 날 기준. 그 달에 들어온 회비가 어느 달 몫인지
  * - 걷힘 확인용: 그 달 몫 기준. 받아야 할 돈 가운데 얼마를 받았고 얼마가 덜 들어왔는지
  */
+
+/** 결산용 계산에 쓰는 입금 한 건 (전년과 그 해의 입금을 함께 받는다) */
+export interface BankRecordInput {
+  transactionDate: Date;
+  amount: number;
+  status: PaymentRecordStatus;
+  kind: PaymentRecordKind;
+  nonFeeAmount: number;
+  nonFeeKind: NonFeeKind | null;
+  /** 이 입금에 걸린 납부 */
+  payments: { year: number; month: number; amount: number }[];
+}
+
+/** 결산용 표의 한 달 */
+export interface BankFeeMonth {
+  month: number;
+  /** 통장에 들어온 회비 = 세 칸의 합 */
+  total: number;
+  /** 이번 달 회비 — 입금이 들어온 달 몫 */
+  current: number;
+  /** 밀린 회비 — 입금이 들어온 달보다 앞선 달 몫 (전년 몫 포함) */
+  arrears: number;
+  /** 미리 낸 회비 — 입금이 들어온 달보다 뒤 달 몫 (다음 해 몫 포함) */
+  advance: number;
+}
+
+/** 결산용 표 아래 메모 줄. 값이 0이면 시트에 쓰지 않는다 */
+export interface BankFeeNotes {
+  /** 전년에 들어와 확정한 회비 가운데 그 해 몫 */
+  prepaidFromLastYear: number;
+  /** 통장 밖에서 직접 추가한 그 해 몫 회비 */
+  manual: { count: number; amount: number };
+  /** 그 해에 들어왔지만 아직 확정하지 않은 입금 (회비가 아닌 입금도 섞인다) */
+  unconfirmed: { count: number; amount: number };
+  /** 결산용 표에 든 입금 가운데 달에 넣지 않은 초과 금액 */
+  unassignedOverpay: number;
+}
+
+/** 「월별 회비」 시트에 싣는 숫자. 두 표 모두 길이 12, 채우지 않는 달은 `null` */
+export interface MonthlyFeeSummary {
+  bank: (BankFeeMonth | null)[];
+  bankNotes: BankFeeNotes;
+  collection: (CollectionMonth | null)[];
+}
 
 /** 걷힘 확인용 표의 한 달 */
 export interface CollectionMonth {
@@ -76,4 +127,67 @@ export function summarizeCollection(
     summary.received = summary.due - summary.shortStaying - summary.shortLeft;
     return summary;
   });
+}
+
+const UNCONFIRMED: PaymentRecordStatus[] = ['PENDING', 'MATCHED', 'ERROR'];
+
+/**
+ * 결산용 표. 금액은 입금액이 아니라 걸린 납부의 합이다.
+ * 그래서 회비가 아닌 몫(행사비·초과 등)은 저절로 빠진다.
+ */
+export function summarizeBankFees(params: {
+  year: number;
+  lastMonth: number;
+  /** 전년과 그 해에 들어온 입금 */
+  records: BankRecordInput[];
+  manual: { count: number; amount: number };
+}): { months: (BankFeeMonth | null)[]; notes: BankFeeNotes } {
+  const { year, lastMonth, records, manual } = params;
+  const months: (BankFeeMonth | null)[] = MONTHS.map((month) =>
+    month > lastMonth
+      ? null
+      : { month, total: 0, current: 0, arrears: 0, advance: 0 }
+  );
+  const notes: BankFeeNotes = {
+    prepaidFromLastYear: 0,
+    manual: { ...manual },
+    unconfirmed: { count: 0, amount: 0 },
+    unassignedOverpay: 0,
+  };
+
+  for (const record of records) {
+    const received = kstYearMonth(record.transactionDate);
+    const isFee = record.status === 'CONFIRMED' && record.kind === 'FEE';
+
+    if (received.year === year - 1) {
+      if (!isFee) continue;
+      for (const payment of record.payments) {
+        if (payment.year === year) notes.prepaidFromLastYear += payment.amount;
+      }
+      continue;
+    }
+    if (received.year !== year) continue;
+
+    if (UNCONFIRMED.includes(record.status)) {
+      notes.unconfirmed.count += 1;
+      notes.unconfirmed.amount += record.amount;
+      continue;
+    }
+    if (!isFee) continue;
+    if (record.nonFeeKind === 'OVERPAY') {
+      notes.unassignedOverpay += record.nonFeeAmount;
+    }
+
+    const row = months[received.month - 1];
+    if (!row) continue;
+    const receivedIndex = received.year * 12 + received.month;
+    for (const payment of record.payments) {
+      const index = payment.year * 12 + payment.month;
+      if (index === receivedIndex) row.current += payment.amount;
+      else if (index < receivedIndex) row.arrears += payment.amount;
+      else row.advance += payment.amount;
+      row.total += payment.amount;
+    }
+  }
+  return { months, notes };
 }

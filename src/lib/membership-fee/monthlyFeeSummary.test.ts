@@ -5,7 +5,12 @@ import {
   buildMemberYearStatus,
   type MemberYearInput,
 } from './memberYearStatus';
-import { lastFilledMonth, summarizeCollection } from './monthlyFeeSummary';
+import {
+  type BankRecordInput,
+  lastFilledMonth,
+  summarizeBankFees,
+  summarizeCollection,
+} from './monthlyFeeSummary';
 
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 /** 2026년 4월 20일(한국 시각)에 내보낸다 */
@@ -165,5 +170,161 @@ describe('summarizeCollection', () => {
       shortStaying: 0,
       shortLeft: 0,
     });
+  });
+});
+
+/** 따로 적지 않으면 회비로 확정한 입금이다. 금액은 걸린 납부의 합이다 */
+const record = (
+  transactionDate: Date,
+  payments: [year: number, month: number][],
+  over: Partial<BankRecordInput> = {}
+): BankRecordInput => ({
+  transactionDate,
+  amount: payments.length * 25000,
+  status: 'CONFIRMED',
+  kind: 'FEE',
+  nonFeeAmount: 0,
+  nonFeeKind: null,
+  payments: payments.map(([year, month]) => ({ year, month, amount: 25000 })),
+  ...over,
+});
+
+const bank = (records: BankRecordInput[], manual = { count: 0, amount: 0 }) =>
+  summarizeBankFees({ year: 2026, lastMonth: 4, records, manual });
+
+describe('summarizeBankFees', () => {
+  it('1월에 들어온 연납은 이번 달 회비와 미리 낸 회비로 나뉜다', () => {
+    const { months } = bank([
+      record(
+        kstDate(2026, 1, 5),
+        MONTHS.map((month) => [2026, month])
+      ),
+    ]);
+
+    expect(months[0]).toEqual({
+      month: 1,
+      total: 300000,
+      current: 25000,
+      arrears: 0,
+      advance: 275000,
+    });
+  });
+
+  it('앞선 달 몫은 밀린 회비, 뒤 달과 다음 해 몫은 미리 낸 회비다', () => {
+    const { months } = bank([
+      record(kstDate(2026, 2, 3), [
+        [2025, 12],
+        [2026, 1],
+        [2026, 2],
+        [2027, 1],
+      ]),
+    ]);
+
+    expect(months[1]).toEqual({
+      month: 2,
+      total: 100000,
+      current: 25000,
+      arrears: 50000,
+      advance: 25000,
+    });
+  });
+
+  it('회비가 아닌 종류, 확정하지 않은 입금, 건너뛴 입금은 표에 넣지 않는다', () => {
+    const { months, notes } = bank([
+      record(kstDate(2026, 1, 5), [[2026, 1]], { kind: 'EVENT' }),
+      record(kstDate(2026, 1, 6), [[2026, 1]], {
+        status: 'PENDING',
+        amount: 30000,
+      }),
+      record(kstDate(2026, 1, 7), [[2026, 1]], {
+        status: 'SKIPPED',
+        amount: 40000,
+      }),
+    ]);
+
+    expect(months[0]).toEqual({
+      month: 1,
+      total: 0,
+      current: 0,
+      arrears: 0,
+      advance: 0,
+    });
+    expect(notes.unconfirmed).toEqual({ count: 1, amount: 30000 });
+  });
+
+  it('매칭됨·오류 입금도 확정하지 않은 입금으로 센다', () => {
+    const { notes } = bank([
+      record(kstDate(2026, 2, 1), [], { status: 'MATCHED', amount: 25000 }),
+      record(kstDate(2026, 3, 1), [], { status: 'ERROR', amount: 6000 }),
+    ]);
+
+    expect(notes.unconfirmed).toEqual({ count: 2, amount: 31000 });
+  });
+
+  it('회비가 아닌 몫은 빼고, 초과 몫만 메모로 보낸다', () => {
+    const { months, notes } = bank([
+      record(kstDate(2026, 1, 5), [[2026, 1]], {
+        amount: 30000,
+        nonFeeAmount: 5000,
+        nonFeeKind: 'OVERPAY',
+      }),
+      record(kstDate(2026, 1, 6), [[2026, 1]], {
+        amount: 31000,
+        nonFeeAmount: 6000,
+        nonFeeKind: 'EVENT',
+      }),
+    ]);
+
+    expect(months[0]?.total).toBe(50000);
+    expect(notes.unassignedOverpay).toBe(5000);
+  });
+
+  it('한국 시각 1월 1일 0시 앞의 입금은 전년이다', () => {
+    const { months, notes } = bank([
+      record(kstDate(2025, 12, 31, 23, 59), [
+        [2026, 1],
+        [2025, 12],
+      ]),
+      record(kstDate(2026, 1, 1, 0, 0), [[2026, 1]]),
+    ]);
+
+    expect(notes.prepaidFromLastYear).toBe(25000);
+    expect(months[0]?.total).toBe(25000);
+  });
+
+  it('전년 입금은 확정한 회비만 미리 받은 몫으로 센다', () => {
+    const { notes } = bank([
+      record(kstDate(2025, 12, 20), [[2026, 1]], { status: 'PENDING' }),
+      record(kstDate(2025, 12, 21), [[2026, 2]], { kind: 'OTHER' }),
+    ]);
+
+    expect(notes.prepaidFromLastYear).toBe(0);
+    expect(notes.unconfirmed).toEqual({ count: 0, amount: 0 });
+  });
+
+  it('두 해 앞서 들어온 입금은 세지 않는다', () => {
+    const { notes } = bank([record(kstDate(2024, 12, 20), [[2026, 1]])]);
+
+    expect(notes.prepaidFromLastYear).toBe(0);
+  });
+
+  it('반영일 뒤의 달은 비운다', () => {
+    const { months } = bank([]);
+
+    expect(months).toHaveLength(12);
+    expect(months[3]).toEqual({
+      month: 4,
+      total: 0,
+      current: 0,
+      arrears: 0,
+      advance: 0,
+    });
+    expect(months.slice(4)).toEqual(Array(8).fill(null));
+  });
+
+  it('직접 추가한 회비는 메모로 그대로 넘긴다', () => {
+    const { notes } = bank([], { count: 2, amount: 50000 });
+
+    expect(notes.manual).toEqual({ count: 2, amount: 50000 });
   });
 });
