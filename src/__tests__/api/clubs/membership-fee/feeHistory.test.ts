@@ -403,13 +403,53 @@ describe('fee-history — 요약과 연도', () => {
     ]);
   });
 
-  it('단가 없는 해(2027)는 금액 null, 월 회비 빈 목록, 그 해도 고를 수 있다', async () => {
-    fakeDb.addPayment({ clubMemberId: 1, year: 2027, month: 3 });
-    const res = await get(1001, { year: '2027' });
+  it('배우자가 휴회인 달은 월 회비 25,000원으로 안내한다', async () => {
+    fakeDb.addMember({ id: 2, name: '라마바' });
+    fakeDb.addCouple(1, 2, new Date(2026, 0, 1));
+    fakeDb.addLeave(2, { year: 2026, month: 6 });
+    for (let month = 1; month <= 9; month++) {
+      fakeDb.addPayment({ clubMemberId: 1, year: 2026, month });
+    }
+    const { body } = await get(1001, { year: '2026' });
+    expect(body.data.summary.monthlyFee).toEqual([
+      { fromMonth: 1, toMonth: 5, amount: 22500, isCouple: true },
+      { fromMonth: 6, toMonth: 6, amount: 25000, isCouple: false },
+      { fromMonth: 7, toMonth: 12, amount: 22500, isCouple: true },
+    ]);
+    expect(body.data.months[5].isCouple).toBe(false);
+  });
+
+  it('부족한 달은 부족 금액을 싣고 미납 요약에 남은 금액만 더한다', async () => {
+    fakeDb.addPayment({ clubMemberId: 1, year: 2026, month: 5, amount: 20000 });
+    for (const month of [1, 2, 3, 4, 6, 7, 8, 9, 10]) {
+      fakeDb.addPayment({ clubMemberId: 1, year: 2026, month });
+    }
+    const { body } = await get(1001, { year: '2026' });
+    expect(body.data.months[4].status).toBe('PARTIAL');
+    expect(body.data.months[4].shortfall).toBe(5000);
+    expect(body.data.months[3].shortfall).toBeNull();
+    // 5월 부족 5,000 + 11월 미납 25,000
+    expect(body.data.summary.unpaidCount).toBe(2);
+    expect(body.data.summary.unpaidAmount).toBe(30000);
+  });
+
+  it('단가 없는 해(2025)는 금액 null, 월 회비 빈 목록, 그 해도 고를 수 있다', async () => {
+    fakeDb.addPayment({ clubMemberId: 1, year: 2025, month: 3 });
+    const res = await get(1001, { year: '2025' });
     expect(res.statusCode).toBe(200);
     expect(res.body.data.summary.unpaidAmount).toBeNull();
     expect(res.body.data.summary.monthlyFee).toEqual([]);
-    expect(res.body.data.months[2].status).toBe('PAID');
+    expect(res.body.data.months[2].payments).toHaveLength(1);
+    expect(res.body.data.years).toEqual([2026, 2025]);
+  });
+
+  it('단가를 아직 안 정한 다음 해(2027)는 직전 해 단가로 안내한다', async () => {
+    fakeDb.addPayment({ clubMemberId: 1, year: 2027, month: 3 });
+    const res = await get(1001, { year: '2027' });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.summary.monthlyFee).toEqual([
+      { fromMonth: 1, toMonth: 12, amount: 25000, isCouple: false },
+    ]);
     expect(res.body.data.years).toEqual([2027, 2026]);
   });
 

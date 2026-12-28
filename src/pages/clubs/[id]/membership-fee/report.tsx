@@ -234,6 +234,13 @@ function ReportPage() {
                   ? coupleNote(member.partnerName)
                   : undefined
               }
+              trailing={
+                member.shortfall != null ? (
+                  <span className="text-footnote text-warning">
+                    부족 {member.shortfall.toLocaleString()}원
+                  </span>
+                ) : undefined
+              }
             />
           ))}
         </ListGroup>

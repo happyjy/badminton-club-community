@@ -1,5 +1,6 @@
 import type { MemberPaymentStatus } from '@/types/membership-fee.types';
 
+import { monthShortfall } from './expectedAmount';
 import {
   getFirstObligationMonth,
   getObligationMonths,
@@ -16,11 +17,11 @@ import { kstYearMonth } from './kst';
 
 /**
  * 달 한 칸의 상태 (재무의 납부현황표 범례와 같다)
- * - PAID 완납 / UNPAID 미납 / EXEMPT 면제 / LEAVE 병가·휴회 / NONE 해당없음
+ * - PAID 완납 / PARTIAL 부족(내야 할 금액보다 적게 냄) / UNPAID 미납 / EXEMPT 면제 / LEAVE 병가·휴회 / NONE 해당없음
  * - FUTURE 아직 오지 않은 달 (빈칸)
  */
 export type CellStatus =
-  'PAID' | 'UNPAID' | 'FUTURE' | 'EXEMPT' | 'LEAVE' | 'NONE';
+  'PAID' | 'PARTIAL' | 'UNPAID' | 'FUTURE' | 'EXEMPT' | 'LEAVE' | 'NONE';
 
 export interface MemberYearInput {
   id: number;
@@ -39,6 +40,14 @@ export interface MemberYearInput {
   leavePeriods: (LeavePeriod & { reason?: string | null })[];
   /** 그 해에 납부한 달 */
   paidMonths: Set<number>;
+  /** 달 → 월납 금액 합(직접 추가 포함). 없으면 금액은 비교하지 않는다 */
+  monthlyPaidAmounts?: Map<number, number>;
+  /** 연납으로 낸 달. 금액과 상관없이 완납이다 */
+  annualPaidMonths?: Set<number>;
+  /** 달 → 내야 할 금액. 없는 달은 금액을 비교하지 않는다 */
+  dueByMonth?: Map<number, number>;
+  /** 달 → 처리하지 않은 초과 금액 (입금이 들어간 마지막 달에 싣는다) */
+  overpayByMonth?: Map<number, number>;
 }
 
 export interface MemberYearStatus extends MemberPaymentStatus {
@@ -49,6 +58,10 @@ export interface MemberYearStatus extends MemberPaymentStatus {
   leaveMonths: number[];
   /** 1~12월 칸의 상태 */
   cells: Record<number, CellStatus>;
+  /** 부족한 달 → 남은 금액 */
+  shortfalls: Record<number, number>;
+  /** 처리하지 않은 초과가 있는 달 → 금액 */
+  overpays: Record<number, number>;
   /** 휴회한 달의 사유 (없으면 null) */
   leaveReasons: Record<number, string | null>;
   orphanPaidMonths: number[];
@@ -108,6 +121,19 @@ export function buildMemberYearStatus(
             !obligationMonths.includes(month)
         );
 
+  // 내야 할 금액보다 적게 낸 달. 연납한 달은 비교하지 않는다.
+  // 의무가 있고 면제가 아닌 달만 부족이 될 수 있다 (칸의 PARTIAL과 같다).
+  const shortfalls: Record<number, number> = {};
+  const shortfallOf = (month: number): number | null => {
+    const due = member.dueByMonth?.get(month);
+    if (due == null || !paidMonths.has(month)) return null;
+    return monthShortfall({
+      monthlySum: member.monthlyPaidAmounts?.get(month) ?? 0,
+      hasAnnual: member.annualPaidMonths?.has(month) ?? false,
+      due,
+    });
+  };
+
   const payments: Record<number, boolean> = {};
   const cells: Record<number, CellStatus> = {};
   const leaveReasons: Record<number, string | null> = {};
@@ -120,8 +146,6 @@ export function buildMemberYearStatus(
       leavePeriods,
       leftAt
     );
-    payments[month] = obligated ? paidMonths.has(month) : false;
-
     const hasCome =
       year < now.year || (year === now.year && month <= now.month);
     if (leaveMonths.includes(month)) {
@@ -135,11 +159,16 @@ export function buildMemberYearStatus(
       // 면제 기간의 달은 낸 기록이 있어도 면제다 (미리 낸 연납을 돌려준 임원 등).
       // 면제는 기간을 정해 미리 등록하므로 아직 오지 않은 달도 면제로 칠한다 (재무의 표와 같다).
       cells[month] = 'EXEMPT';
+    } else if (shortfallOf(month) != null) {
+      cells[month] = 'PARTIAL';
+      shortfalls[month] = shortfallOf(month) as number;
     } else if (paidMonths.has(month)) {
       cells[month] = 'PAID';
     } else {
       cells[month] = hasCome ? 'UNPAID' : 'FUTURE';
     }
+    payments[month] =
+      obligated && paidMonths.has(month) && cells[month] !== 'PARTIAL';
   }
 
   return {
@@ -154,7 +183,9 @@ export function buildMemberYearStatus(
           : 'regular',
     couplePartnerName: member.couplePartnerName,
     payments,
-    paidCount: payableMonths.filter((month) => paidMonths.has(month)).length,
+    paidCount: payableMonths.filter(
+      (month) => paidMonths.has(month) && cells[month] !== 'PARTIAL'
+    ).length,
     totalMonths: payableMonths.length,
     firstObligationMonth: firstObligation ?? 1,
     obligationMonths,
@@ -168,6 +199,8 @@ export function buildMemberYearStatus(
         : undefined,
     leftAtFormatted: leftAt ? yearMonthLabel(leftAt) : null,
     cells,
+    shortfalls,
+    overpays: Object.fromEntries(member.overpayByMonth ?? []),
     leaveReasons,
     orphanPaidMonths: MONTHS.filter(
       (month) => paidMonths.has(month) && !obligationMonths.includes(month)

@@ -159,8 +159,16 @@ export interface PaymentRecord {
   suggestedStartMonth?: { year: number; month: number } | null;
   /** 거래 연도 단가가 없어 빌려 쓴 직전 연도 */
   ratesFallbackYear?: number | null;
-  /** 매칭 회원이 단가보다 적게 낸 가장 최근 달 (부족분 충당 대상) */
+  /** 이 입금이 채우는, 매칭 회원이 앞서 덜 낸 달 (가장 이른 부족한 달) */
   partialPaidMonth?: { year: number; month: number } | null;
+  /** partialPaidMonth의 남은 금액. 채우지 않으면 null */
+  partialRemaining?: number | null;
+  /** partialPaidMonth에 더 넣을 수 있는 금액 (한도 − 월납 합). 부부 몫인 달은 남은 금액보다 크다 */
+  partialRoom?: number | null;
+  /** 검토로 만들지 않는 안내 (조회 시점 계산). 일괄 확정을 막지 않는다 */
+  notices?: string[];
+  /** 매칭 회원이 한 달에 낼 수 있는 한도의 합. 확정 시트가 초과를 셈한다. 연납·처리한 건은 null */
+  monthlyCap?: number | null;
   createdAt: Date;
   updatedAt: Date;
   matchedMember?: {
@@ -228,8 +236,10 @@ export interface FeeHistoryMonth {
   month: number;
   status: CellStatus;
   leaveReason: string | null;
-  /** 그 달 1일에 부부였는가 */
+  /** 그 달 내야 할 금액이 부부 몫인가 (배우자가 휴회·면제·탈퇴면 아니다) */
   isCouple: boolean;
+  /** 부족한 달(PARTIAL)의 남은 금액. 그 밖의 달은 null */
+  shortfall: number | null;
   payments: FeeHistoryPayment[];
 }
 
@@ -290,6 +300,10 @@ export interface MemberPaymentStatus {
   leftMonth?: number;
   /** 탈퇴일 (YYYY.MM 형식) */
   leftAtFormatted?: string | null;
+  /** 부족한 달 → 남은 금액 */
+  shortfalls?: Record<number, number>;
+  /** 처리하지 않은 초과 금액을 얹은 달 → 금액 */
+  overpays?: Record<number, number>;
 }
 
 // 월별 통계

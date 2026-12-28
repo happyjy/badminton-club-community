@@ -11,8 +11,10 @@ import {
   isMonthObligated,
   type LeavePeriod,
 } from './feeObligation';
+import { ratesForYear } from './feeRates';
 import { kstYearMonth } from './kst';
 import { assignMonths } from './monthAssigner';
+import { planShortfallFill } from './shortfallFill';
 import { feeAmountOf, type FeeRateSettings } from './transactionClassifier';
 
 import type { CoupleHistoryRow } from './coupleHistory';
@@ -29,8 +31,10 @@ import type { FeePeriod, Prisma, PrismaClient } from '@prisma/client';
 type YM = { year: number; month: number };
 
 export interface PaidMonth extends YM {
-  /** 그 달에 낸 금액. 부족분 충당을 알아볼 때 쓴다 */
+  /** 그 달에 낸 금액. 부족한 달을 찾을 때 쓴다. 없으면 그 달은 금액을 비교하지 않는다 */
   amount?: number;
+  /** 연납으로 낸 달은 부족한 달로 보지 않는다. 없으면 월납이다 */
+  period?: FeePeriod;
 }
 
 /** 판정에 필요한 클럽 전체의 맥락. 핸들러가 한 번 읽어 여러 건에 쓴다 */
@@ -70,8 +74,19 @@ export interface RecordPlan {
   ratesFallbackYear: number | null;
   /** 월 힌트가 의무 시작 전일 때, 앞당기면 되는 시작월 (회원 1명일 때만) */
   suggestedStartMonth: YM | null;
-  /** 이 금액이 정확히 채우는, 앞서 덜 낸 달 (회원 1명일 때만) */
+  /**
+   * 칸별 금액. 회원·달 순서(회원 우선, 달은 이른 순)다.
+   * 부족분을 채우는 계획에만 있고, null이면 확정이 지금 규칙(단가)대로 정한다.
+   */
+  amounts: number[] | null;
+  /** 검토로 만들지 않는 안내 (일괄 확정을 막지 않는다) */
+  notices: string[];
+  /** 이 입금이 채우는, 앞서 덜 낸 달 (회원 1명, 월 힌트가 없을 때만) */
   partialPaidMonth: YM | null;
+  /** 채우는 달의 남은 금액. 채우지 않으면 null */
+  partialRemaining: number | null;
+  /** 채우는 달에 더 넣을 수 있는 금액 (한도 − 월납 합). 부부 몫인 달은 남은 금액보다 크다. 채우지 않으면 null */
+  partialRoom: number | null;
   /** 확정할 달이 매칭 회원의 면제 기간에 걸릴 때의 사유 (대납이 면제 회원의 납부로 잡히지 않게 막는다) */
   exemptReason: string | null;
 }
@@ -123,22 +138,7 @@ export function feeRateSettingsFromTypes(
   };
 }
 
-/**
- * 그 해의 단가. 없으면 가장 가까운 직전 연도의 단가를 빌려 쓴다.
- * 연초에 새 해 단가를 등록하기 전에 1월 파일을 올려도 막히지 않게 한다.
- */
-export function ratesForYear(
-  ctx: Pick<PlannerContext, 'ratesByYear'>,
-  year: number
-): { rates: FeeRateSettings; fallbackYear: number | null } | null {
-  const exact = ctx.ratesByYear.get(year);
-  if (exact) return { rates: exact, fallbackYear: null };
-  const prior = [...ctx.ratesByYear.keys()]
-    .filter((y) => y < year)
-    .sort((a, b) => b - a)[0];
-  if (prior === undefined) return null;
-  return { rates: ctx.ratesByYear.get(prior)!, fallbackYear: prior };
-}
+export { ratesForYear } from './feeRates';
 
 function obligationMonthsOf(
   ctx: PlannerContext,
@@ -206,34 +206,6 @@ function findSuggestedStartMonth(
   return monthIndex(earliest) < startIndex ? earliest : null;
 }
 
-/**
- * 이 금액이 정확히 채우는, 앞서 덜 낸 달을 찾는다 (회원 1명, 부족 입금일 때만).
- * "20,000원을 내고 나중에 5,000원을 더 낸" 경우다. 금액이 정확히 맞을 때만 인정해
- * 연납을 12로 나눈 금액 같은 것을 부족 납부로 오해하지 않는다.
- */
-function findPartialPaidMonth(
-  ctx: PlannerContext,
-  input: PlanInput,
-  resolve: ResolveResult
-): YM | null {
-  if (!resolve.shortfall || input.memberIds.length !== 1) return null;
-  const paidAmountByMonth = new Map<number, { ym: YM; amount: number }>();
-  for (const paid of ctx.paidByMember.get(input.memberIds[0]) ?? []) {
-    if (paid.amount == null) continue;
-    const key = monthIndex(paid);
-    const current = paidAmountByMonth.get(key);
-    paidAmountByMonth.set(key, {
-      ym: { year: paid.year, month: paid.month },
-      amount: (current?.amount ?? 0) + paid.amount,
-    });
-  }
-  const target = resolve.perMemberPerMonth[0];
-  const completed = [...paidAmountByMonth.values()]
-    .filter((paid) => paid.amount + feeAmountOf(input) === target)
-    .sort((a, b) => monthIndex(b.ym) - monthIndex(a.ym))[0];
-  return completed?.ym ?? null;
-}
-
 const EMPTY_RESOLVE: ResolveResult = {
   perMemberPerMonth: [],
   firstMonthExtraPerMember: [],
@@ -255,7 +227,11 @@ function failedPlan(error: string, resolve = EMPTY_RESOLVE): RecordPlan {
     error,
     ratesFallbackYear: null,
     suggestedStartMonth: null,
+    amounts: null,
+    notices: [],
     partialPaidMonth: null,
+    partialRemaining: null,
+    partialRoom: null,
     exemptReason: null,
   };
 }
@@ -275,6 +251,7 @@ export function planRecord(ctx: PlannerContext, input: PlanInput): RecordPlan {
     memberStartAtMap: ctx.memberStartAtMap,
     memberLeftAtMap: ctx.memberLeftAtMap,
     leaveMap: ctx.leaveMap,
+    exemptionsByMember: ctx.exemptionsByMember,
     rates: picked.rates,
   });
   if (resolve.totalPerMonth <= 0) {
@@ -310,18 +287,34 @@ export function planRecord(ctx: PlannerContext, input: PlanInput): RecordPlan {
     paid: input.memberIds.flatMap((id) => ctx.paidByMember.get(id) ?? []),
   });
 
-  const partialPaidMonth = findPartialPaidMonth(ctx, input, resolve);
+  // 회원 1명이 힌트 없이 낸 입금은 앞서 덜 낸 달부터 채우는지 본다 (스펙 5.3).
+  const fill =
+    input.memberIds.length === 1 && !input.monthHints
+      ? planShortfallFill(ctx, {
+          memberId: input.memberIds[0],
+          feeAmount,
+          period: resolve.period,
+          rate: picked.rates.regularMonthly,
+          txDate: input.transactionDate,
+        })
+      : null;
+  const filling = fill?.kind === 'fill' ? fill : null;
+  const selections = filling ? filling.selections : assigned.selections;
+
   const reviewReasons: string[] = [];
-  if (resolve.shortfall) {
-    const shortfall = `입금 부족 (${won(feeAmount)} < ${won(resolve.totalPerMonth)})`;
-    reviewReasons.push(
-      partialPaidMonth
-        ? `${shortfall} — ${partialPaidMonth.year}년 ${partialPaidMonth.month}월 부족분을 채우는 금액으로 보임`
-        : shortfall
-    );
-  }
-  if (resolve.overpay > 0) {
-    reviewReasons.push(`초과 입금 ${won(resolve.overpay)}`);
+  if (filling) {
+    // 채우는 입금은 단가와 비교한 부족·초과가 아니라 채우고 남은 금액으로 본다.
+    // 배정도 assignMonths가 아니라 채우기 계획을 쓰므로 그 사유도 채우기의 것이다.
+    reviewReasons.push(...filling.reviewReasons);
+  } else {
+    if (resolve.shortfall) {
+      reviewReasons.push(
+        `입금 부족 (${won(feeAmount)} < ${won(resolve.totalPerMonth)})`
+      );
+    }
+    if (resolve.overpay > 0) {
+      reviewReasons.push(`초과 입금 ${won(resolve.overpay)}`);
+    }
   }
   if (
     input.matchConfidence != null &&
@@ -331,24 +324,24 @@ export function planRecord(ctx: PlannerContext, input: PlanInput): RecordPlan {
       `매칭 신뢰도 낮음 (${Math.round(input.matchConfidence * 100)}%)`
     );
   }
-  reviewReasons.push(...assigned.reasons);
-  const exemptReason = exemptReasonFor(
-    ctx,
-    input.memberIds,
-    assigned.selections
-  );
+  if (!filling) reviewReasons.push(...assigned.reasons);
+  const exemptReason = exemptReasonFor(ctx, input.memberIds, selections);
   if (exemptReason) reviewReasons.push(exemptReason);
 
   return {
     resolve,
-    selections: assigned.selections,
+    selections,
     usedHints: assigned.usedHints,
     needsReview: reviewReasons.length > 0,
     reviewReasons,
     error: null,
     ratesFallbackYear: picked.fallbackYear,
     suggestedStartMonth: findSuggestedStartMonth(ctx, input),
-    partialPaidMonth,
+    amounts: filling?.amounts ?? null,
+    notices: fill?.kind === 'notice' ? [fill.notice] : [],
+    partialPaidMonth: filling?.target.ym ?? null,
+    partialRemaining: filling?.target.remaining ?? null,
+    partialRoom: filling?.target.room ?? null,
     exemptReason,
   };
 }
@@ -368,7 +361,8 @@ export class ConfirmConflictError extends Error {}
  * 판정(계획)은 트랜잭션 밖에서 읽은 데이터로 했으므로, 저장하기 전에 두 가지를 다시 본다.
  * 어긋나면 던지고, 트랜잭션이 되돌려져 납부가 두 번 생기지 않는다.
  *  1) 이 입금이 아직 매칭됨인지 — 다른 요청이 같은 건을 먼저 확정했을 수 있다.
- *  2) 그 회원의 그 달이 아직 비어 있는지 — 다른 입금이 같은 달을 먼저 확정했을 수 있다.
+ *  2) 그 회원의 그 달이 아직 비어 있는지 (채우는 확정이면 연납이 없고 한도 안인지)
+ *     — 다른 입금이 같은 달을 먼저 확정했을 수 있다.
  *     같은 회원·같은 달의 납부를 DB가 막지 않으므로(부족분을 채우는 두 번째 납부를 허용),
  *     회원 행을 잠가 같은 회원의 확정이 한 번에 하나씩만 지나가게 한 뒤 다시 읽는다.
  */
@@ -380,14 +374,31 @@ export async function applyPlan(
     selections: YM[];
     resolve: ResolveResult;
     confirmedById: number;
-    /** 있으면 단가 대신 이 금액을 모든 회원·달에 고르게 나눈다 (부족 입금) */
+    /** 있으면 단가 대신 이 금액을 모든 회원·달에 고르게 나눈다 (연납을 12개월이 아닌 달 수로 확정) */
     distributeAmount?: number;
     /** 앞서 덜 낸 달에 나머지를 채우는 확정인지. 그때만 이미 납부가 있는 달에 더 둘 수 있다 */
     allowTopUp?: boolean;
+    /**
+     * 칸별 금액 (회원 우선, 달은 이른 순). 있으면 단가·`distributeAmount` 대신 이 금액을 쓰고 월납으로 기록한다.
+     * 0원인 칸은 만들지 않는다.
+     */
+    amounts?: number[];
+    /**
+     * 칸별 같은 달 한도 (`amounts`와 같은 순서). 값이 없는 칸은 그 회원의 `resolve.perMemberPerMonth`다.
+     * 일반 단가가 해마다 다를 수 있어 회원이 아니라 칸마다 둔다.
+     */
+    topUpLimits?: number[];
   }
 ): Promise<void> {
-  const { recordId, memberIds, resolve, confirmedById, distributeAmount } =
-    params;
+  const {
+    recordId,
+    memberIds,
+    resolve,
+    confirmedById,
+    distributeAmount,
+    amounts,
+    topUpLimits,
+  } = params;
   const selections = [...params.selections].sort(
     (a, b) => monthIndex(a) - monthIndex(b)
   );
@@ -413,7 +424,13 @@ export async function applyPlan(
       clubMemberId: { in: memberIds },
       year: { in: [...new Set(selections.map((ym) => ym.year))] },
     },
-    select: { clubMemberId: true, year: true, month: true, amount: true },
+    select: {
+      clubMemberId: true,
+      year: true,
+      month: true,
+      amount: true,
+      period: true,
+    },
   });
   const paidSoFar = (memberId: number, ym: YM) =>
     existing.filter(
@@ -427,19 +444,24 @@ export async function applyPlan(
     distributeAmount === undefined
       ? null
       : splitEvenly(distributeAmount, memberIds.length * selections.length);
-  let slot = 0;
   for (let i = 0; i < memberIds.length; i++) {
     for (let s = 0; s < selections.length; s++) {
-      const amount = evenShares
-        ? evenShares[slot]
-        : resolve.perMemberPerMonth[i] +
-          (s === 0 ? resolve.firstMonthExtraPerMember[i] : 0);
+      const slot = i * selections.length + s;
+      const amount = amounts
+        ? (amounts[slot] ?? 0)
+        : evenShares
+          ? evenShares[slot]
+          : resolve.perMemberPerMonth[i] +
+            (s === 0 ? resolve.firstMonthExtraPerMember[i] : 0);
+      if (amount === 0) continue;
 
       const already = paidSoFar(memberIds[i], selections[s]);
+      // 연납 달은 채우지 않는다 (금액을 비교하지 않는 달이다)
       const fillsShortfall =
         params.allowTopUp === true &&
+        already.every((paid) => paid.period !== 'ANNUAL') &&
         already.reduce((sum, paid) => sum + paid.amount, 0) + amount <=
-          resolve.perMemberPerMonth[i];
+          (topUpLimits?.[slot] ?? resolve.perMemberPerMonth[i]);
       if (already.length > 0 && !fillsShortfall) {
         throw new ConfirmConflictError(
           `그사이 이미 납부된 월이 있습니다: ${selections[s].year}년 ${selections[s].month}월`
@@ -453,12 +475,11 @@ export async function applyPlan(
           year: selections[s].year,
           month: selections[s].month,
           amount,
-          // 고르게 나눈 금액은 연납 단가가 아니다
-          period: evenShares ? 'MONTHLY' : resolve.period,
+          // 칸별로 정하거나 고르게 나눈 금액은 연납 단가가 아니다
+          period: amounts || evenShares ? 'MONTHLY' : resolve.period,
           confirmedById,
         },
       });
-      slot += 1;
     }
   }
 }
@@ -513,7 +534,13 @@ export async function loadPlannerContext(
     }),
     prisma.membershipPayment.findMany({
       where: { clubMember: { clubId } },
-      select: { clubMemberId: true, year: true, month: true, amount: true },
+      select: {
+        clubMemberId: true,
+        year: true,
+        month: true,
+        amount: true,
+        period: true,
+      },
     }),
     prisma.feeExemption.findMany({
       where: { clubMember: { clubId } },

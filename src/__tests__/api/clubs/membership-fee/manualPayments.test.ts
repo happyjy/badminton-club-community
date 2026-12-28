@@ -154,6 +154,54 @@ describe('납부 직접 추가', () => {
     expect(fakeDb.state.payments).toHaveLength(1);
   });
 
+  it('부족한 달에 남은 금액을 직접 추가하면 완납이 된다', async () => {
+    fakeDb.addPayment({ clubMemberId: 1, year: 2026, month: 5, amount: 20000 });
+
+    const res = await add({ month: 5, amount: 5000 });
+
+    expect(res.statusCode).toBe(201);
+    expect(
+      fakeDb.state.payments.filter((p) => p.month === 5).map((p) => p.amount)
+    ).toEqual([20000, 5000]);
+  });
+
+  it('부족한 달에 한도를 넘게 넣으면 더 넣을 수 있는 금액을 알린다', async () => {
+    fakeDb.addPayment({ clubMemberId: 1, year: 2026, month: 5, amount: 20000 });
+
+    const res = await add({ month: 5, amount: 10000 });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toBe('이 달에 더 넣을 수 있는 금액은 5,000원입니다');
+    expect(fakeDb.state.payments).toHaveLength(1);
+  });
+
+  it('부부 몫을 다 낸 달에는 더 넣을 수 없다', async () => {
+    fakeDb.addMember({ id: 2, name: '라마바' });
+    fakeDb.addCouple(1, 2);
+    fakeDb.addPayment({ clubMemberId: 1, year: 2026, month: 5, amount: 22500 });
+
+    const res = await add({ month: 5, amount: 22500 });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toBe('이미 납부가 있는 달입니다');
+    expect(fakeDb.state.payments).toHaveLength(1);
+  });
+
+  it('연납이 있는 달에는 더 넣을 수 없다', async () => {
+    fakeDb.addPayment({
+      clubMemberId: 1,
+      year: 2026,
+      month: 5,
+      amount: 20000,
+      period: 'ANNUAL',
+    });
+
+    const res = await add({ month: 5, amount: 5000 });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toBe('이미 납부가 있는 달입니다');
+  });
+
   it('통장 입금으로 낸 달도 막는다', async () => {
     fakeDb.addPayment({ clubMemberId: 1, year: 2026, month: 9 });
 
@@ -270,8 +318,31 @@ describe('직접 추가의 기본 금액', () => {
     expect(res.body.data).toEqual({ amount: 22500, isCouple: true });
   });
 
+  it('직접 추가 추천 금액은 부족한 달의 남은 금액이다', async () => {
+    fakeDb.addPayment({ clubMemberId: 1, year: 2026, month: 5, amount: 20000 });
+
+    const res = await suggest({ year: '2026', month: '5' });
+
+    expect(res.body.data.amount).toBe(5000);
+  });
+
+  it('연납으로 낸 달은 남은 금액을 미리 채우지 않고 그 달에 내야 할 금액을 준다', async () => {
+    fakeDb.addPayment({
+      clubMemberId: 1,
+      year: 2026,
+      month: 5,
+      amount: 22916,
+      period: 'ANNUAL',
+    });
+
+    const res = await suggest({ year: '2026', month: '5' });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.amount).toBe(25000);
+  });
+
   it('그 해 단가가 없으면 금액을 비운다', async () => {
-    const res = await suggest({ year: '2030', month: '1' });
+    const res = await suggest({ year: '2025', month: '1' });
 
     expect(res.statusCode).toBe(200);
     expect(res.body.data.amount).toBeNull();

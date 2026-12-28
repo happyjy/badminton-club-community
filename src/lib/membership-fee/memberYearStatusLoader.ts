@@ -1,4 +1,7 @@
+import { loadPlannerContext } from './confirmPlanner';
 import { exemptMonthsOf } from './exemption';
+import { monthExpectation } from './expectedAmount';
+import { splitEvenly } from './feeAmountResolver';
 
 import type { MemberYearInput } from './memberYearStatus';
 import type { PrismaClient } from '@prisma/client';
@@ -99,10 +102,59 @@ export async function loadMemberYearData(
         clubMemberId: true,
         month: true,
         amount: true,
+        period: true,
         paymentRecordId: true,
       },
     }),
   ]);
+  // 달마다 내야 할 금액을 정하는 데 쓴다 (단가·부부 이력·면제·휴회)
+  const expectation = await loadPlannerContext(prisma, clubId);
+
+  // 처리하지 않은 초과: 확정된 입금의 초과 금액을, 그 입금으로 만든 납부 중
+  // 가장 늦은 달에 싣는다. 여러 명이 매칭된 입금은 회원 수로 나눈다.
+  const overpayRecords = await prisma.paymentRecord.findMany({
+    where: {
+      clubId,
+      status: 'CONFIRMED',
+      nonFeeKind: 'OVERPAY',
+      nonFeeAmount: { gt: 0 },
+    },
+    select: { id: true, nonFeeAmount: true },
+  });
+  const overpayPayments =
+    overpayRecords.length === 0
+      ? []
+      : await prisma.membershipPayment.findMany({
+          where: {
+            paymentRecordId: { in: overpayRecords.map((r) => r.id) },
+          },
+          select: {
+            clubMemberId: true,
+            year: true,
+            month: true,
+            paymentRecordId: true,
+          },
+        });
+  const overpayByMember = new Map<number, Map<number, number>>();
+  for (const record of overpayRecords) {
+    const mine = overpayPayments.filter((p) => p.paymentRecordId === record.id);
+    const memberIdsOfRecord = [
+      ...new Set(mine.map((p) => p.clubMemberId)),
+    ].sort((a, b) => a - b);
+    const shares = splitEvenly(record.nonFeeAmount, memberIdsOfRecord.length);
+    memberIdsOfRecord.forEach((memberId, i) => {
+      const latest = mine
+        .filter((p) => p.clubMemberId === memberId)
+        .reduce((a, b) =>
+          b.year * 12 + b.month > a.year * 12 + a.month ? b : a
+        );
+      if (latest.year !== year) return;
+      const byMonth =
+        overpayByMember.get(memberId) ?? new Map<number, number>();
+      byMonth.set(latest.month, (byMonth.get(latest.month) ?? 0) + shares[i]);
+      overpayByMember.set(memberId, byMonth);
+    });
+  }
 
   const exemptMonthsOfMember = new Map<number, number[]>();
   for (const { clubMemberId, ...period } of exemptions) {
@@ -137,6 +189,8 @@ export async function loadMemberYearData(
   }
 
   const paidMonthsOf = new Map<number, Set<number>>();
+  const monthlyAmountsOf = new Map<number, Map<number, number>>();
+  const annualMonthsOf = new Map<number, Set<number>>();
   const amountsByMonth = new Map<number, number>();
   const manualPayments = { count: 0, amount: 0 };
   for (const payment of payments) {
@@ -144,6 +198,21 @@ export async function loadMemberYearData(
     const paid = paidMonthsOf.get(payment.clubMemberId) ?? new Set<number>();
     paid.add(payment.month);
     paidMonthsOf.set(payment.clubMemberId, paid);
+    if (payment.period === 'ANNUAL') {
+      const annual =
+        annualMonthsOf.get(payment.clubMemberId) ?? new Set<number>();
+      annual.add(payment.month);
+      annualMonthsOf.set(payment.clubMemberId, annual);
+    } else {
+      // 직접 추가한 월납도 낸 금액에 든다
+      const amounts =
+        monthlyAmountsOf.get(payment.clubMemberId) ?? new Map<number, number>();
+      amounts.set(
+        payment.month,
+        (amounts.get(payment.month) ?? 0) + payment.amount
+      );
+      monthlyAmountsOf.set(payment.clubMemberId, amounts);
+    }
     if (payment.paymentRecordId == null) {
       manualPayments.count += 1;
       manualPayments.amount += payment.amount;
@@ -156,14 +225,30 @@ export async function loadMemberYearData(
   }
 
   return {
-    members: clubMembers.map((member) => ({
-      ...member,
-      exemptMonths: exemptMonthsOfMember.get(member.id) ?? [],
-      isCouple: partnerNameOf.has(member.id),
-      couplePartnerName: partnerNameOf.get(member.id) ?? null,
-      leavePeriods: leavesOf.get(member.id) ?? [],
-      paidMonths: paidMonthsOf.get(member.id) ?? new Set<number>(),
-    })),
+    members: clubMembers.map((member) => {
+      const dueByMonth = new Map<number, number>();
+      for (let month = 1; month <= 12; month++) {
+        const due = monthExpectation(expectation, member.id, {
+          year,
+          month,
+        })?.due;
+        if (due != null) dueByMonth.set(month, due);
+      }
+      return {
+        ...member,
+        exemptMonths: exemptMonthsOfMember.get(member.id) ?? [],
+        isCouple: partnerNameOf.has(member.id),
+        couplePartnerName: partnerNameOf.get(member.id) ?? null,
+        leavePeriods: leavesOf.get(member.id) ?? [],
+        paidMonths: paidMonthsOf.get(member.id) ?? new Set<number>(),
+        monthlyPaidAmounts:
+          monthlyAmountsOf.get(member.id) ?? new Map<number, number>(),
+        annualPaidMonths: annualMonthsOf.get(member.id) ?? new Set<number>(),
+        dueByMonth,
+        overpayByMonth:
+          overpayByMember.get(member.id) ?? new Map<number, number>(),
+      };
+    }),
     amountsByMonth,
     manualPayments,
     coupleGroupCount: coupleGroups.length,

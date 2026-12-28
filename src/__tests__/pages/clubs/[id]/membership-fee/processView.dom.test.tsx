@@ -28,6 +28,7 @@ const EMPTY_FILTERS: PaymentRecordFilterValues = {
   matchedMemberIds: [],
   kinds: [],
   needsReviewOnly: false,
+  overpayOnly: false,
 };
 
 function makeRecord(overrides: Partial<PaymentRecord> = {}): PaymentRecord {
@@ -272,6 +273,36 @@ describe('applyFilters', () => {
 
       expect(out.map((r) => r.id)).toEqual(['review']);
     });
+
+    it('초과가 남은 확정 건만 거른다', () => {
+      const records = [
+        makeRecord({
+          id: 'overpay',
+          status: 'CONFIRMED',
+          nonFeeKind: 'OVERPAY',
+          nonFeeAmount: 5000,
+        }),
+        makeRecord({
+          id: 'joining',
+          status: 'CONFIRMED',
+          nonFeeKind: 'JOINING_FEE',
+          nonFeeAmount: 100000,
+        }),
+        makeRecord({
+          id: 'pending',
+          status: 'MATCHED',
+          nonFeeKind: 'OVERPAY',
+          nonFeeAmount: 5000,
+        }),
+        makeRecord({ id: 'plain', status: 'CONFIRMED' }),
+      ];
+      const out = applyFilters(records, {
+        ...EMPTY_FILTERS,
+        overpayOnly: true,
+      });
+
+      expect(out.map((r) => r.id)).toEqual(['overpay']);
+    });
   });
 });
 
@@ -290,6 +321,7 @@ describe('hasActiveFilters', () => {
     { matchedMemberIds: [1] },
     { kinds: ['EVENT'] },
     { needsReviewOnly: true },
+    { overpayOnly: true },
   ])('하나라도 걸었으면 참이다: %o', (patch) => {
     expect(hasActiveFilters({ ...EMPTY_FILTERS, ...patch })).toBe(true);
   });

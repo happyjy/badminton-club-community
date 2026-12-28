@@ -43,6 +43,7 @@ interface ImageData {
 
 const LABEL: Record<CellStatus, ImageStatus | '빈칸'> = {
   PAID: '완납',
+  PARTIAL: '미납',
   UNPAID: '미납',
   EXEMPT: '면제',
   LEAVE: '병가',

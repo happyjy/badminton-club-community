@@ -58,13 +58,14 @@ describe('buildFeeStatusWorkbook', () => {
 
     const legend = sheet.getRow(3);
     expect(
-      [6, 8, 10, 12, 14].map((column) => legend.getCell(column).value)
-    ).toEqual(['완납', '미납', '면제', '병가', '해당없음']);
+      [4, 6, 8, 10, 12, 14].map((column) => legend.getCell(column).value)
+    ).toEqual(['완납', '미납', '부족', '면제', '병가', '해당없음']);
     expect(
-      [7, 9, 11, 13, 15].map((column) => fillOf(legend.getCell(column)))
+      [5, 7, 9, 11, 13, 15].map((column) => fillOf(legend.getCell(column)))
     ).toEqual([
       CELL_FILL.PAID,
       CELL_FILL.UNPAID,
+      CELL_FILL.PARTIAL,
       CELL_FILL.EXEMPT,
       CELL_FILL.LEAVE,
       CELL_FILL.NONE,
@@ -248,5 +249,29 @@ describe('buildFeeStatusWorkbook', () => {
 
     expect(sheet.pageSetup.printTitlesRow).toBe('3:4');
     expect(sheet.pageSetup.fitToWidth).toBe(1);
+  });
+
+  it('부족한 달은 부족 색으로 칠하고 남은 금액을 적는다', async () => {
+    const sheet = await sheetOf([
+      member({
+        paidMonths: new Set([4, 5]),
+        dueByMonth: new Map([
+          [4, 20000],
+          [5, 20000],
+        ]),
+        monthlyPaidAmounts: new Map([
+          [4, 20000],
+          [5, 15000],
+        ]),
+      }),
+    ]);
+    const row = sheet.getRow(DATA_START);
+
+    expect(fillOf(monthCell(row, 5))).toBe('FFF4B183');
+    expect(monthCell(row, 5).value).toBe('-5,000');
+    expect(monthCell(row, 5).font?.color?.argb).toBe('FF000000');
+    // 완납 칸에는 글자가 없다
+    expect(fillOf(monthCell(row, 4))).toBe(CELL_FILL.PAID);
+    expect(monthCell(row, 4).value).toBeNull();
   });
 });

@@ -37,6 +37,17 @@ const index = (ym: YM) => ym.year * 12 + ym.month;
 const label = (months: YM[]) =>
   months.map((ym) => `${ym.year}년 ${ym.month}월`).join(', ');
 
+/**
+ * 힌트 없이 고른 첫 달이 거래월보다 너무 멀면 선납이 맞는지 확인하게 하는 사유.
+ * 부족분 채우기가 부족한 달 다음 달들을 고를 때도 같은 기준을 쓴다.
+ */
+export function prepayCheckReason(first: YM, txDate: Date): string | null {
+  const { year, month } = kstYearMonth(txDate);
+  return index(first) - index({ year, month }) > MAX_UNHINTED_MONTHS_AHEAD
+    ? `${label([first])}분부터 배정됨 — 그 앞 달은 이미 납부. 선납이 맞는지 확인`
+    : null;
+}
+
 export function assignMonths(input: AssignInput): AssignResult {
   const { monthCount, hints, txDate, obligationMonthsByYear, paid } = input;
   if (monthCount <= 0) {
@@ -77,7 +88,7 @@ export function assignMonths(input: AssignInput): AssignResult {
 
   // 그 해의 밀린 달 → 거래월 이후(선납) → 다음 해 순서로 채운다.
   // 전년으로는 거슬러 가지 않는다. 시스템 도입 전의 납부는 기록이 없어 모두 미납으로 보이기 때문이다.
-  const { year: txYear, month: txMonth } = kstYearMonth(txDate);
+  const { year: txYear } = kstYearMonth(txDate);
   const candidates: YM[] = [];
   for (const year of [txYear, txYear + 1]) {
     for (let month = 1; month <= 12; month++) {
@@ -92,15 +103,9 @@ export function assignMonths(input: AssignInput): AssignResult {
       `배정할 의무월이 ${monthCount - selections.length}개월 모자람`
     );
   }
-  const txIndex = index({ year: txYear, month: txMonth });
-  if (
-    selections.length > 0 &&
-    index(selections[0]) - txIndex > MAX_UNHINTED_MONTHS_AHEAD
-  ) {
-    reasons.push(
-      `${label([selections[0]])}분부터 배정됨 — 그 앞 달은 이미 납부. 선납이 맞는지 확인`
-    );
-  }
+  const prepay =
+    selections.length > 0 ? prepayCheckReason(selections[0], txDate) : null;
+  if (prepay) reasons.push(prepay);
 
   return {
     selections,

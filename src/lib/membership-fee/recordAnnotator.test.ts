@@ -46,6 +46,74 @@ const record = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('attachPlans', () => {
+  describe('monthlyCap — 한 달에 받을 수 있는 합', () => {
+    const coupleCtx = (): PlannerContext => {
+      const context = ctx();
+      context.coupleHistories = [
+        {
+          clubMemberId: 2,
+          partnerClubMemberId: 3,
+          startedAt: start,
+          endedAt: null,
+        },
+        {
+          clubMemberId: 3,
+          partnerClubMemberId: 2,
+          startedAt: start,
+          endedAt: null,
+        },
+      ];
+      context.coupleGroups = [
+        { members: [{ clubMemberId: 2 }, { clubMemberId: 3 }] },
+      ];
+      context.memberStartAtMap.set(2, start);
+      context.memberStartAtMap.set(3, start);
+      context.memberLeftAtMap.set(2, null);
+      context.memberLeftAtMap.set(3, null);
+      return context;
+    };
+
+    it('일반 회원 한 명은 일반 월 단가다', () => {
+      const [annotated] = attachPlans(ctx(), [record()]);
+      expect(annotated.monthlyCap).toBe(25000);
+    });
+
+    it('일반 회원 두 명은 인원 × 일반 월 단가다', () => {
+      const context = ctx();
+      context.memberStartAtMap.set(4, start);
+      context.memberLeftAtMap.set(4, null);
+      const [annotated] = attachPlans(context, [
+        record({
+          amount: 50000,
+          matchedMemberId: null,
+          matchedMembers: [{ clubMemberId: 1 }, { clubMemberId: 4 }],
+        }),
+      ]);
+      expect(annotated.monthlyCap).toBe(50000);
+    });
+
+    it('부부 단가면 두 사람 몫의 합이다', () => {
+      const [annotated] = attachPlans(coupleCtx(), [
+        record({
+          amount: 45000,
+          matchedMemberId: null,
+          matchedMembers: [{ clubMemberId: 2 }, { clubMemberId: 3 }],
+        }),
+      ]);
+      expect(annotated.monthlyCap).toBe(45000);
+    });
+
+    it('연납이면 null이다', () => {
+      const [annotated] = attachPlans(ctx(), [record({ amount: 275000 })]);
+      expect(annotated.monthlyCap).toBeNull();
+    });
+
+    it('이미 처리한 건은 null이다', () => {
+      const [annotated] = attachPlans(ctx(), [record({ status: 'CONFIRMED' })]);
+      expect(annotated.monthlyCap).toBeNull();
+    });
+  });
+
   it('매칭된 회비 건에 배정할 납부월을 붙인다', () => {
     const [annotated] = attachPlans(ctx(), [record()]);
 
@@ -57,7 +125,51 @@ describe('attachPlans', () => {
       suggestedStartMonth: null,
       ratesFallbackYear: null,
       partialPaidMonth: null,
+      partialRemaining: null,
+      partialRoom: null,
+      notices: [],
     });
+  });
+
+  it('덜 낸 달을 채우는 입금에는 그 달과 남은 금액을, 맞지 않는 입금에는 부족 안내를 싣는다', () => {
+    const context = ctx();
+    context.paidByMember.set(1, [
+      ...context.paidByMember.get(1)!,
+      { year: 2026, month: 5, amount: 20000 },
+    ]);
+
+    const [fill] = attachPlans(context, [record({ amount: 5000 })]);
+    expect(fill).toMatchObject({
+      suggestedSelections: [{ year: 2026, month: 5 }],
+      needsReview: false,
+      partialPaidMonth: { year: 2026, month: 5 },
+      partialRemaining: 5000,
+      partialRoom: 5000,
+      notices: [],
+    });
+
+    const [usual] = attachPlans(context, [record()]);
+    expect(usual).toMatchObject({
+      suggestedSelections: [{ year: 2026, month: 6 }],
+      needsReview: false,
+      partialPaidMonth: null,
+      partialRemaining: null,
+      partialRoom: null,
+      notices: ['2026년 5월 부족 5,000원이 남아 있음'],
+    });
+  });
+
+  it('확정한 건에는 부족 안내를 붙이지 않는다', () => {
+    const context = ctx();
+    context.paidByMember.set(1, [
+      ...context.paidByMember.get(1)!,
+      { year: 2026, month: 5, amount: 20000 },
+    ]);
+
+    const [annotated] = attachPlans(context, [record({ status: 'CONFIRMED' })]);
+
+    expect(annotated.notices).toEqual([]);
+    expect(annotated.partialRemaining).toBeNull();
   });
 
   it('저장해 둔 검토 사유가 있으면 그 사유를, 없으면 회원 확인 사유를 보인다', () => {
@@ -209,6 +321,87 @@ describe('attachPlans — 같은 회원의 입금이 여러 건일 때', () => {
 
     expect(earlyResult.needsReview).toBe(true);
     expect(lateResult.suggestedSelections).toEqual([{ year: 2026, month: 5 }]);
+  });
+
+  it('빈 달에 덜 낸 두 건은 앞 건이 달을 차지하지 않아 둘 다 빈 달을 추천받는다', () => {
+    // 앞 건(20,000원)은 "입금 부족" 검토라 일괄 확정에서 빠진다. 뒤 건이 그 금액을 채운다고 보면 안 된다.
+    const [lateResult, earlyResult] = attachPlans(ctx(), [
+      record({ ...late, amount: 5000 }),
+      record({ ...early, amount: 20000 }),
+    ]);
+
+    expect(earlyResult.needsReview).toBe(true);
+    expect(lateResult.suggestedSelections).toEqual([{ year: 2026, month: 5 }]);
+    expect(lateResult.partialPaidMonth).toBeNull();
+    expect(lateResult.reviewReasons).toEqual([
+      '입금 부족 (5,000원 < 25,000원)',
+    ]);
+  });
+
+  it('앞 건이 부족분을 채운 달은 뒤 건이 다시 채우지 않는다', () => {
+    const context = ctx();
+    context.paidByMember.set(1, [
+      ...context.paidByMember.get(1)!,
+      { year: 2026, month: 5, amount: 20000 },
+    ]);
+
+    const [lateResult, earlyResult] = attachPlans(context, [
+      record({ ...late, amount: 5000 }),
+      record({ ...early, amount: 5000 }),
+    ]);
+
+    expect(earlyResult.partialPaidMonth).toEqual({ year: 2026, month: 5 });
+    expect(earlyResult.needsReview).toBe(false);
+    expect(lateResult.partialPaidMonth).toBeNull();
+    expect(lateResult.suggestedSelections).toEqual([{ year: 2026, month: 6 }]);
+    expect(lateResult.needsReview).toBe(true);
+  });
+
+  it('앞 건이 넣은 금액이 그 달 내야 할 금액보다 적으면 뒤 건이 그 부족분을 채운다', () => {
+    // 12월에 12월·1월 두 달 치를 그 해 단가(25,000원)로 냈는데, 다음 해 단가는 30,000원이다
+    const context = ctx();
+    context.ratesByYear.set(2027, { ...rates, regularMonthly: 30000 });
+    context.paidByMember.set(
+      1,
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((month) => ({
+        year: 2026,
+        month,
+        amount: 25000,
+      }))
+    );
+
+    const [lateResult, earlyResult] = attachPlans(context, [
+      record({
+        id: 'late',
+        transactionDate: new Date(2026, 11, 20),
+        amount: 5000,
+      }),
+      record({
+        id: 'early',
+        transactionDate: new Date(2026, 11, 10),
+        amount: 50000,
+      }),
+    ]);
+
+    expect(earlyResult.suggestedSelections).toEqual([
+      { year: 2026, month: 12 },
+      { year: 2027, month: 1 },
+    ]);
+    expect(earlyResult.needsReview).toBe(false);
+    expect(lateResult.suggestedSelections).toEqual([{ year: 2027, month: 1 }]);
+    expect(lateResult.partialPaidMonth).toEqual({ year: 2027, month: 1 });
+    expect(lateResult.needsReview).toBe(false);
+  });
+
+  it('앞 건이 연납이면 뒤 건이 그 달들을 부족으로 보지 않는다', () => {
+    const [lateResult, earlyResult] = attachPlans(ctx(), [
+      record(late),
+      record({ ...early, amount: 275000 }),
+    ]);
+
+    expect(earlyResult.suggestedSelections).toHaveLength(12);
+    expect(earlyResult.needsReview).toBe(false);
+    expect(lateResult.notices).toEqual([]);
   });
 
   it('넘겨받은 납부 이력은 바꾸지 않는다', () => {

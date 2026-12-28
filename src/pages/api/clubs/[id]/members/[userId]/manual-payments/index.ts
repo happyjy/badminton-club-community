@@ -1,6 +1,8 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 
 import { authorizeClubPermission } from '@/lib/clubAuth';
+import { loadPlannerContext } from '@/lib/membership-fee/confirmPlanner';
+import { monthExpectation } from '@/lib/membership-fee/expectedAmount';
 import { manualPaymentBlockReason } from '@/lib/membership-fee/manualPayment';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/lib/session';
@@ -39,7 +41,7 @@ async function toItems(rows: ManualPaymentRow[]): Promise<ManualPaymentItem[]> {
 
 /**
  * GET: 그 회원의 직접 추가한 납부(통장 입금 없음) 목록, 최근 달부터 (관리자).
- * POST: 한 달을 직접 추가한다 (관리자). 이미 납부가 있거나 의무·면제로 낼 달이 아니면 400.
+ * POST: 한 달을 직접 추가한다 (관리자). 이미 한도까지 납부가 있거나 의무·면제로 낼 달이 아니면 400.
  */
 export default withAuth(async function handler(
   req: NextApiRequest & { user: { id: number } },
@@ -103,6 +105,10 @@ export default withAuth(async function handler(
     }
     const { year, month, amount, reason } = parseResult.data;
 
+    // 한도는 단가·부부·배우자 상태로 정해지고 납부 금액과는 무관해, 트랜잭션 밖에서 읽는다.
+    const plannerCtx = await loadPlannerContext(prisma, clubId);
+    const expected = monthExpectation(plannerCtx, member.id, { year, month });
+
     const created = await prisma.$transaction(async (tx) => {
       // 같은 회원의 입금 확정과 겹치지 않게 회원 행을 잠그고, 잠근 뒤에 다시 검사한다 (applyPlan과 같다).
       await tx.$queryRaw`SELECT "id" FROM "ClubMember" WHERE "id" = ${member.id} FOR UPDATE`;
@@ -123,7 +129,20 @@ export default withAuth(async function handler(
           paidMonths: paid,
         },
         year,
-        month
+        month,
+        {
+          amount,
+          // 연납이 걸린 달은 채울 자리가 없어 한도를 주지 않는다
+          cap: paid.some(
+            (row) =>
+              row.year === year &&
+              row.month === month &&
+              row.period === 'ANNUAL'
+          )
+            ? null
+            : (expected?.cap ?? null),
+          due: expected?.due ?? null,
+        }
       );
       if (blocked) throw new ManualPaymentBlocked(blocked);
 

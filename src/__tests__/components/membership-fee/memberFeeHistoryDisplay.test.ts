@@ -134,6 +134,7 @@ describe('visibleMonths', () => {
     status,
     leaveReason: null,
     isCouple: false,
+    shortfall: null,
     payments: Array.from({ length: paymentCount }, () => ({
       amount: 25000,
       transactionDate: null,
@@ -160,6 +161,7 @@ describe('MONTH_STATUS_LABEL', () => {
   it('칸 상태마다 글자가 있다', () => {
     expect(MONTH_STATUS_LABEL).toEqual({
       PAID: '낸 달',
+      PARTIAL: '부족',
       UNPAID: '미납',
       LEAVE: '휴회',
       EXEMPT: '면제',

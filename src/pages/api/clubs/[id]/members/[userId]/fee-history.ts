@@ -2,11 +2,8 @@ import { PaymentRecordStatus } from '@prisma/client';
 import { NextApiRequest, NextApiResponse } from 'next';
 
 import { isActiveMemberStatus } from '@/constants/memberStatus';
-import { feeRateSettingsFromTypes } from '@/lib/membership-fee/confirmPlanner';
-import {
-  wasCoupleAt,
-  yearMonthToStartedAt,
-} from '@/lib/membership-fee/coupleHistory';
+import { loadPlannerContext } from '@/lib/membership-fee/confirmPlanner';
+import { monthExpectation } from '@/lib/membership-fee/expectedAmount';
 import { kstYearMonth } from '@/lib/membership-fee/kst';
 import {
   buildFeeSummary,
@@ -163,22 +160,10 @@ export default withAuth(async function handler(
       where: { clubMemberId: member.id },
     });
 
-    const [memberYearData, feeTypes, histories, records, pendingRecords] =
+    const [memberYearData, plannerCtx, records, pendingRecords] =
       await Promise.all([
         loadMemberYearData(prisma, clubId, year, { clubMemberId: member.id }),
-        prisma.feeType.findMany({
-          where: { clubId },
-          include: { rates: true },
-        }),
-        prisma.coupleHistory.findMany({
-          where: { clubId, clubMemberId: member.id },
-          select: {
-            clubMemberId: true,
-            partnerClubMemberId: true,
-            startedAt: true,
-            endedAt: true,
-          },
-        }),
+        loadPlannerContext(prisma, clubId),
         recordIds.length
           ? prisma.paymentRecord.findMany({
               where: { id: { in: recordIds } },
@@ -198,9 +183,8 @@ export default withAuth(async function handler(
       ]);
 
     const status = buildMemberYearStatus(year, memberYearData.members[0]);
-    const isCoupleAt = (month: number) =>
-      wasCoupleAt(member.id, yearMonthToStartedAt(year, month), histories)
-        .isCouple;
+    const expectationOf = (month: number) =>
+      monthExpectation(plannerCtx, member.id, { year, month });
     const recordById = new Map(records.map((record) => [record.id, record]));
     const memberName = member.name?.trim() ?? '';
 
@@ -208,7 +192,8 @@ export default withAuth(async function handler(
       month,
       status: status.cells[month],
       leaveReason: status.leaveReasons[month] ?? null,
-      isCouple: isCoupleAt(month),
+      isCouple: expectationOf(month)?.isCoupleShare ?? false,
+      shortfall: status.shortfalls[month] ?? null,
       payments: yearPayments
         .filter((payment) => payment.month === month)
         .map((payment) => {
@@ -231,11 +216,7 @@ export default withAuth(async function handler(
 
     const data: MemberFeeHistory = {
       ...base,
-      summary: buildFeeSummary(
-        status,
-        feeRateSettingsFromTypes(feeTypes, year),
-        isCoupleAt
-      ),
+      summary: buildFeeSummary(status, expectationOf),
       months,
       pendingDeposits: pendingRecords
         .sort(

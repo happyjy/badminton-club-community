@@ -21,7 +21,7 @@ jest.mock('@/lib/session', () => ({
     },
 }));
 
-async function unpaidNames(month: number) {
+async function unpaidList(month: number) {
   const res = buildRes();
   await handler(
     {
@@ -30,8 +30,16 @@ async function unpaidNames(month: number) {
     } as unknown as NextApiRequest,
     res as unknown as NextApiResponse
   );
-  const body = res.body as { data: { unpaidMembers: { name: string }[] } };
-  return body.data.unpaidMembers.map((member) => member.name);
+  const body = res.body as {
+    data: {
+      unpaidMembers: { name: string; shortfall: number | null }[];
+    };
+  };
+  return body.data.unpaidMembers;
+}
+
+async function unpaidNames(month: number) {
+  return (await unpaidList(month)).map((member) => member.name);
 }
 
 /**
@@ -81,5 +89,34 @@ describe('GET /api/clubs/[id]/membership-fee/unpaid', () => {
 
     expect(before).toContain('가나다');
     expect(await unpaidNames(3)).toEqual(before);
+  });
+
+  it('덜 낸 회원은 남은 금액과 함께 미납 목록에 나온다', async () => {
+    fakeDb.addPayment({ clubMemberId: 1, year: 2026, month: 5, amount: 20000 });
+
+    expect(await unpaidList(5)).toEqual([
+      expect.objectContaining({ name: '가나다', shortfall: 5000 }),
+    ]);
+  });
+
+  it('한 달도 안 낸 회원은 shortfall이 null이다', async () => {
+    expect(await unpaidList(3)).toEqual([
+      expect.objectContaining({ name: '가나다', shortfall: null }),
+      expect.objectContaining({ name: '나다라', shortfall: null }),
+    ]);
+  });
+
+  it('다 낸 회원과 연납 달은 목록에 없다', async () => {
+    fakeDb.addPayment({ clubMemberId: 1, year: 2026, month: 5 });
+    expect(await unpaidNames(5)).toEqual([]);
+
+    fakeDb.addPayment({
+      clubMemberId: 1,
+      year: 2026,
+      month: 6,
+      amount: 22916,
+      period: 'ANNUAL',
+    });
+    expect(await unpaidNames(6)).toEqual([]);
   });
 });

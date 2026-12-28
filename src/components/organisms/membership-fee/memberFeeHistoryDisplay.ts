@@ -9,6 +9,7 @@ import type { FeeHistoryMonth } from '@/types/membership-fee.types';
 
 export const MONTH_STATUS_LABEL: Record<CellStatus, string> = {
   PAID: '낸 달',
+  PARTIAL: '부족',
   UNPAID: '미납',
   LEAVE: '휴회',
   EXEMPT: '면제',

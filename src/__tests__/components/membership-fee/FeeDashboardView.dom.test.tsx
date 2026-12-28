@@ -262,6 +262,55 @@ describe('FeeDashboardView', () => {
       expect(legend.getByText('탈퇴월')).toBeTruthy();
     });
 
+    it('부족한 달은 미납 X 대신 부족 아이콘과 금액을 보이고 범례에 싣는다', () => {
+      render(
+        <FeeDashboardView
+          {...base}
+          dashboard={{
+            ...DASHBOARD,
+            members: [
+              member(1, '가온', 12, {
+                payments: { 3: true },
+                shortfalls: { 4: 5000 },
+              }),
+            ],
+          }}
+        />
+      );
+      const cell = monthCell('가온', 4);
+
+      expect(cell.getAttribute('title')).toBe('부족 5,000원');
+      expect(within(cell).getByLabelText('부족 5,000원')).toBeTruthy();
+      expect(within(cell).queryByLabelText('미납')).toBeNull();
+      expect(
+        within(screen.getByRole('list', { name: '칸의 뜻' })).getByText('부족')
+      ).toBeTruthy();
+    });
+
+    it('초과가 남은 달은 완납 아이콘 옆에 초과 아이콘과 금액을 보이고 범례에 싣는다', () => {
+      render(
+        <FeeDashboardView
+          {...base}
+          dashboard={{
+            ...DASHBOARD,
+            members: [
+              member(1, '가온', 12, {
+                payments: { 4: true },
+                overpays: { 4: 5000 },
+              }),
+            ],
+          }}
+        />
+      );
+      const cell = monthCell('가온', 4);
+
+      expect(within(cell).getByLabelText('납부완료')).toBeTruthy();
+      expect(within(cell).getByLabelText('초과 5,000원')).toBeTruthy();
+      expect(
+        within(screen.getByRole('list', { name: '칸의 뜻' })).getByText('초과')
+      ).toBeTruthy();
+    });
+
     it('그 해에 선이 없으면 범례도 없다', () => {
       render(<FeeDashboardView {...base} />);
 

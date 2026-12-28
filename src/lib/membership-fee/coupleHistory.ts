@@ -7,6 +7,8 @@
  * 시점의 부부 여부를 안정적으로 판정한다.
  */
 
+import { kstDate } from './kst';
+
 /** 한 회원의 본인 row 1건. partnerClubMemberId는 그 시점의 배우자. */
 export interface CoupleHistoryRow {
   clubMemberId: number;
@@ -76,4 +78,76 @@ export function yearMonthToEndedAt(year: number, month: number): Date {
 /** Date에서 (year, month) 추출. 관리 화면에서 startedAt/endedAt 표시·편집용. */
 export function dateToYearMonth(d: Date): { year: number; month: number } {
   return { year: d.getFullYear(), month: d.getMonth() + 1 };
+}
+
+const HALF_DAY_MS = 12 * 60 * 60 * 1000;
+
+/**
+ * 이력이 그 달에 걸치는지 볼 때 쓰는 그 달의 구간 [시작, 끝] (ms).
+ * 한국 시각 그 달 1일 00:00에서 12시간 뒤부터, 다음 달 1일 00:00의 12시간 전까지다.
+ *
+ * 저장된 이력 시각은 형태가 섞여 있다: 백필은 한국 시각 월초·월말, 관리 화면 API는
+ * 서버(UTC)의 월초·월말, 부부 그룹 생성·해체는 그때의 시각이다. 월 경계를 프로세스 시간대로 잡으면
+ * 운영(UTC)과 개발 PC(한국 시각)가 같은 이력을 다른 달로 읽는다. 경계에서 12시간씩 안으로 들이면
+ * 한국 시각·UTC의 월초(00:00)와 월말(23:59:59.999)이 모두 그 달에 들고, 앞뒤 달에는 걸리지 않는다.
+ */
+function monthWindow(ym: { year: number; month: number }): {
+  start: number;
+  end: number;
+} {
+  const next =
+    ym.month === 12
+      ? { year: ym.year + 1, month: 1 }
+      : { year: ym.year, month: ym.month + 1 };
+  return {
+    start: kstDate(ym.year, ym.month, 1).getTime() + HALF_DAY_MS,
+    end: kstDate(next.year, next.month, 1).getTime() - HALF_DAY_MS,
+  };
+}
+
+/**
+ * 그 달의 배우자. 입금 판정(`isCouplePayment`)의 "부부 한 쌍" 규칙만큼 넓게 본다.
+ * 1) 어느 방향이든 그 달에 걸친 이력 (여럿이면 startedAt이 가장 늦은 것)
+ * 2) 이력이 아예 없고 2명짜리 부부 그룹에 속하면 그 상대
+ * 3) 아니면 null (이력이 있는데 그 달에 걸치지 않으면 그룹은 보지 않는다)
+ * "그 달에 걸친다"는 프로세스 시간대와 상관없는 `monthWindow`로 판정한다.
+ */
+export function partnerAt(
+  memberId: number,
+  ym: { year: number; month: number },
+  couples: {
+    coupleHistories: CoupleHistoryRow[];
+    coupleGroups: { members: { clubMemberId: number }[] }[];
+  }
+): number | null {
+  const { start: monthStart, end: monthEnd } = monthWindow(ym);
+  const mine = couples.coupleHistories
+    .filter(
+      (h) => h.clubMemberId === memberId || h.partnerClubMemberId === memberId
+    )
+    .map((h) => ({
+      h,
+      partner:
+        h.clubMemberId === memberId ? h.partnerClubMemberId : h.clubMemberId,
+    }));
+
+  const overlapping = mine
+    .filter(
+      ({ h }) =>
+        h.startedAt.getTime() <= monthEnd &&
+        (h.endedAt == null || h.endedAt.getTime() >= monthStart)
+    )
+    .sort((a, b) => b.h.startedAt.getTime() - a.h.startedAt.getTime());
+  if (overlapping.length > 0) return overlapping[0].partner;
+
+  if (mine.length > 0) return null;
+  const group = couples.coupleGroups.find(
+    (g) =>
+      g.members.length === 2 &&
+      g.members.some((m) => m.clubMemberId === memberId)
+  );
+  return (
+    group?.members.find((m) => m.clubMemberId !== memberId)?.clubMemberId ??
+    null
+  );
 }

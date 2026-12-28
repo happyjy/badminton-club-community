@@ -18,6 +18,7 @@ const paid = (
   status: 'PAID',
   leaveReason: null,
   isCouple: false,
+  shortfall: null,
   payments: [
     {
       amount: 25000,
@@ -54,6 +55,7 @@ export const PREVIEW_FEE_HISTORY: MemberFeeHistory = {
       status: 'LEAVE',
       leaveReason: '병가',
       isCouple: false,
+      shortfall: null,
       payments: [],
     },
     paid(4, '2026-04-01T01:00:00.000Z', {
@@ -73,13 +75,20 @@ export const PREVIEW_FEE_HISTORY: MemberFeeHistory = {
       ...coupleAmount,
       manualReason: '현금으로 받음',
     }),
-    paid(9, '2026-09-01T01:00:00.000Z', couple, coupleAmount),
+    // 부족: 부부 몫 22,500원 중 20,000원만 들어와 2,500원이 남았다
+    paid(
+      9,
+      '2026-09-01T01:00:00.000Z',
+      { ...couple, status: 'PARTIAL', shortfall: 2500 },
+      { amount: 20000 }
+    ),
     paid(10, '2026-10-02T01:00:00.000Z', couple, coupleAmount),
     {
       month: 11,
       status: 'UNPAID',
       leaveReason: null,
       isCouple: true,
+      shortfall: null,
       payments: [],
     },
     {
@@ -87,6 +96,7 @@ export const PREVIEW_FEE_HISTORY: MemberFeeHistory = {
       status: 'FUTURE',
       leaveReason: null,
       isCouple: true,
+      shortfall: null,
       payments: [],
     },
   ],

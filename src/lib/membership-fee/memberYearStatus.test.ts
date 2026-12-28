@@ -247,3 +247,110 @@ describe('sortForExport', () => {
     ]);
   });
 });
+
+describe('buildMemberYearStatus — 부족', () => {
+  const amounts = (entries: Record<number, number>) =>
+    new Map(Object.entries(entries).map(([m, v]) => [Number(m), v]));
+  const due25k = new Map(
+    [3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((m) => [m, 25000])
+  );
+
+  it('내야 할 금액보다 적게 낸 달은 부족이고, 남은 금액을 싣는다', () => {
+    const result = status({
+      monthlyPaidAmounts: amounts({ 3: 25000, 4: 25000, 5: 20000 }),
+      dueByMonth: due25k,
+    });
+
+    expect(result.cells[5]).toBe('PARTIAL');
+    expect(result.shortfalls).toEqual({ 5: 5000 });
+  });
+
+  it('내야 할 금액 이상이면 완납이다 (더 낸 달도 완납)', () => {
+    const result = status({
+      monthlyPaidAmounts: amounts({ 3: 25000, 4: 25000, 5: 39286 }),
+      dueByMonth: due25k,
+    });
+
+    expect(result.cells[5]).toBe('PAID');
+    expect(result.shortfalls).toEqual({});
+  });
+
+  it('연납한 달은 금액과 상관없이 완납이다', () => {
+    const result = status({
+      monthlyPaidAmounts: amounts({ 3: 25000, 4: 25000 }),
+      annualPaidMonths: new Set([5]),
+      dueByMonth: due25k,
+    });
+
+    expect(result.cells[5]).toBe('PAID');
+    expect(result.shortfalls).toEqual({});
+  });
+
+  it('부족한 달은 낸 달로 세지 않는다', () => {
+    const result = status({
+      monthlyPaidAmounts: amounts({ 3: 25000, 4: 25000, 5: 20000 }),
+      dueByMonth: due25k,
+    });
+
+    expect(result.paidCount).toBe(2);
+    expect(result.payments[5]).toBe(false);
+  });
+
+  it('내야 할 금액을 모르면 지금처럼 완납이다', () => {
+    const result = status({
+      monthlyPaidAmounts: amounts({ 3: 25000, 4: 25000, 5: 20000 }),
+    });
+
+    expect(result.cells[5]).toBe('PAID');
+    expect(result.shortfalls).toEqual({});
+    expect(result.paidCount).toBe(3);
+  });
+
+  it('면제 달에 모자란 금액이 있어도 면제 칸이고 부족을 싣지 않는다', () => {
+    const result = status({
+      exemptMonths: [5],
+      monthlyPaidAmounts: amounts({ 3: 25000, 4: 25000, 5: 20000 }),
+      dueByMonth: due25k,
+    });
+
+    expect(result.cells[5]).toBe('EXEMPT');
+    expect(result.shortfalls).toEqual({});
+  });
+
+  it('의무 시작 전 달에 모자란 금액이 있어도 부족을 싣지 않는다', () => {
+    const result = status({
+      paidMonths: new Set([2, 3, 4, 5]),
+      monthlyPaidAmounts: amounts({ 2: 10000, 3: 25000, 4: 25000, 5: 25000 }),
+      dueByMonth: new Map([[2, 25000], ...due25k]),
+    });
+
+    expect(result.cells[2]).toBe('NONE');
+    expect(result.shortfalls).toEqual({});
+    expect(result.payments[2]).toBe(false);
+  });
+});
+
+describe('buildMemberYearStatus — 초과', () => {
+  it('처리하지 않은 초과 금액을 그 달에 싣는다', () => {
+    const result = status({
+      monthlyPaidAmounts: new Map([
+        [3, 25000],
+        [4, 25000],
+        [5, 25000],
+      ]),
+      dueByMonth: new Map([
+        [3, 25000],
+        [4, 25000],
+        [5, 25000],
+      ]),
+      overpayByMonth: new Map([[5, 5000]]),
+    });
+
+    expect(result.overpays).toEqual({ 5: 5000 });
+    expect(result.cells[5]).toBe('PAID');
+  });
+
+  it('초과를 모르면 비어 있다', () => {
+    expect(status({}).overpays).toEqual({});
+  });
+});

@@ -3,6 +3,7 @@ import { describe, expect, it } from '@jest/globals';
 import {
   argbToCss,
   buildFeeStatusSheet,
+  FEE_STATUS_LEGEND,
   paginateFeeStatusSheet,
   type FeeStatusSheetRow,
 } from './feeStatusSheet';
@@ -129,12 +130,47 @@ describe('buildFeeStatusSheet — 병가', () => {
   });
 });
 
+describe('부족 칸', () => {
+  it('부족한 달만 남은 금액을 싣는다 (cells와 같은 길이, 1월이 [0])', () => {
+    const [row] = buildFeeStatusSheet([
+      member({
+        paidMonths: new Set([4, 5]),
+        dueByMonth: new Map([
+          [4, 20000],
+          [5, 20000],
+        ]),
+        monthlyPaidAmounts: new Map([
+          [4, 20000],
+          [5, 15000],
+        ]),
+      }),
+    ]);
+
+    expect(row.cells[4]).toBe('PARTIAL');
+    expect(row.shortfalls).toHaveLength(12);
+    expect(row.shortfalls[4]).toBe(5000);
+    expect(row.shortfalls.filter((value) => value != null)).toHaveLength(1);
+  });
+
+  it('범례에 부족이 미납 다음에 있다', () => {
+    expect(FEE_STATUS_LEGEND.map(({ label }) => label)).toEqual([
+      '완납',
+      '미납',
+      '부족',
+      '면제',
+      '병가',
+      '해당없음',
+    ]);
+  });
+});
+
 describe('paginateFeeStatusSheet', () => {
   const rows = (count: number): FeeStatusSheetRow[] =>
     Array.from({ length: count }, (_, index) => ({
       no: index + 1,
       name: `회원${index + 1}`,
       cells: Array(12).fill('PAID'),
+      shortfalls: Array(12).fill(null),
       remark: '',
       thickBottom: false,
     }));

@@ -407,6 +407,66 @@ const FEE_RECORD_CASES = [
     suggestedStartMonth: { year: 2026, month: 6 },
   },
   {
+    // 앞서 덜 낸 달을 채우는 건: 그 달이 골라져 있고 채울 금액을 알린다
+    ...FEE_RECORDS[1],
+    id: 'case-fill',
+    depositorName: '가나다',
+    amount: 5000,
+    status: 'MATCHED',
+    suggestedSelections: [{ year: 2026, month: 8 }],
+    partialPaidMonth: { year: 2026, month: 8 },
+    partialRemaining: 5000,
+    monthlyCap: 25000,
+  },
+  {
+    // 남은 금액보다 적게 들어온 건: 남은 금액 중 채우는 금액만 알린다
+    ...FEE_RECORDS[1],
+    id: 'case-underfill',
+    depositorName: '가나다',
+    amount: 3000,
+    status: 'MATCHED',
+    needsReview: true,
+    reviewReasons: ['2026년 8월 부족분 일부 채움 (남은 2,000원)'],
+    suggestedSelections: [{ year: 2026, month: 8 }],
+    partialPaidMonth: { year: 2026, month: 8 },
+    partialRemaining: 5000,
+    monthlyCap: 25000,
+  },
+  {
+    // 부부 회원이 부부 몫보다 덜 낸 달을 한도까지 채우는 건: 초과 안내가 없다
+    ...FEE_RECORDS[1],
+    id: 'case-couple-room',
+    depositorName: '김가온',
+    amount: 5000,
+    status: 'MATCHED',
+    suggestedSelections: [{ year: 2026, month: 8 }],
+    partialPaidMonth: { year: 2026, month: 8 },
+    partialRemaining: 2500,
+    partialRoom: 5000,
+    monthlyCap: 25000,
+  },
+  {
+    // 부족 안내가 붙은 건: 확정을 막지 않고 납부월 아래에 보인다
+    ...FEE_RECORDS[1],
+    id: 'case-notice',
+    depositorName: '이나래',
+    amount: 25000,
+    status: 'MATCHED',
+    suggestedSelections: [{ year: 2026, month: 9 }],
+    notices: ['2026년 5월 부족 5,000원이 남아 있음'],
+    monthlyCap: 25000,
+  },
+  {
+    // 한 달 한도보다 많이 들어온 건: 확정 버튼 위에 입금 건에 남는 금액을 알린다
+    ...FEE_RECORDS[1],
+    id: 'case-overpay',
+    depositorName: '김가온',
+    amount: 30000,
+    status: 'MATCHED',
+    suggestedSelections: [{ year: 2026, month: 9 }],
+    monthlyCap: 25000,
+  },
+  {
     ...FEE_RECORDS[1],
     id: 'case-split',
     depositorName: '이다온',
@@ -551,6 +611,9 @@ const DASHBOARD_MEMBERS = NAMES.map((name, index) => {
     isLeft: kind === 5,
     leftMonth: kind === 5 ? 6 : undefined,
     leftAtFormatted: kind === 5 ? `${PREVIEW_YEAR}.06` : null,
+    // 첫 회원: 9월은 덜 냄(부족), 12월은 초과가 남은 입금이 있음
+    shortfalls: index === 0 ? { 9: 2500 } : undefined,
+    overpays: index === 0 ? { 12: 5000 } : undefined,
   } as unknown as MemberPaymentStatus;
 });
 
@@ -951,11 +1014,13 @@ function previewSheet(): FeeStatusSheetResponse {
       if (index % 7 === 3 && (m === 8 || m === 9)) return month('UNPAID');
       return month('PAID');
     });
+  const noShortfalls = Array<number | null>(12).fill(null);
   const rows: FeeStatusSheetRow[] = [
     {
       no: 1,
       name: '한가온',
       cells: cellsOf(0),
+      shortfalls: noShortfalls,
       remark: '회장',
       thickBottom: false,
     },
@@ -963,16 +1028,25 @@ function previewSheet(): FeeStatusSheetResponse {
       no: 2,
       name: '서이슬',
       cells: Array<CellStatus>(11).fill('EXEMPT').concat('EXEMPT'),
+      shortfalls: noShortfalls,
       remark: '총무 · 부부',
       thickBottom: true,
     },
     ...NAMES.map((name, index) => {
       const cells = cellsOf(index + 2);
       if (index === 5) cells[2] = cells[3] = cells[4] = 'LEAVE';
+      // 부족 칸 보기: 5월 5,000원, 6월 20,000원이 남았다
+      const shortfalls = [...noShortfalls];
+      if (index === 7) {
+        cells[4] = cells[5] = 'PARTIAL';
+        shortfalls[4] = 5000;
+        shortfalls[5] = 20000;
+      }
       return {
         no: index + 3,
         name,
         cells,
+        shortfalls,
         remark: index % 11 === 6 ? '부부' : '',
         thickBottom: false,
       };
@@ -981,6 +1055,7 @@ function previewSheet(): FeeStatusSheetResponse {
       no: 43,
       name: '남궁가나다라',
       cells: cellsOf(1),
+      shortfalls: noShortfalls,
       remark: '',
       thickBottom: false,
     },
@@ -988,6 +1063,7 @@ function previewSheet(): FeeStatusSheetResponse {
       no: 44,
       name: '문하늘',
       cells: cellsOf(2),
+      shortfalls: noShortfalls,
       remark: '',
       thickBottom: false,
     },
