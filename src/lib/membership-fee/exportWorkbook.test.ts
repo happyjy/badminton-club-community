@@ -6,6 +6,7 @@ import {
   buildMemberYearStatus,
   type MemberYearInput,
 } from './memberYearStatus';
+import { type MonthlyFeeSummary } from './monthlyFeeSummary';
 
 /** 2026년 4월 20일에 내보낸다 */
 const asOf = new Date(2026, 3, 20);
@@ -273,5 +274,265 @@ describe('buildFeeStatusWorkbook', () => {
     // 완납 칸에는 글자가 없다
     expect(fillOf(monthCell(row, 4))).toBe(CELL_FILL.PAID);
     expect(monthCell(row, 4).value).toBeNull();
+  });
+});
+
+const emptyBank = (month: number) => ({
+  month,
+  total: 0,
+  current: 0,
+  arrears: 0,
+  advance: 0,
+});
+
+/** 반영일(4월)까지만 채운 요약. 숫자는 지어낸 것이다 */
+const monthly = (
+  notes: Partial<MonthlyFeeSummary['bankNotes']> = {}
+): MonthlyFeeSummary => ({
+  bank: [
+    { month: 1, total: 300000, current: 25000, arrears: 0, advance: 275000 },
+    emptyBank(2),
+    emptyBank(3),
+    emptyBank(4),
+    ...Array(8).fill(null),
+  ],
+  bankNotes: {
+    prepaidFromLastYear: 150000,
+    manual: { count: 2, amount: 50000 },
+    unconfirmed: { count: 0, amount: 0 },
+    unassignedOverpay: 5000,
+    ...notes,
+  },
+  collection: [
+    {
+      month: 1,
+      members: 2,
+      due: 50000,
+      received: 20000,
+      shortStaying: 30000,
+      shortLeft: 0,
+    },
+    {
+      month: 2,
+      members: 1,
+      due: 25000,
+      received: 25000,
+      shortStaying: 0,
+      shortLeft: 0,
+    },
+    {
+      month: 3,
+      members: 1,
+      due: 25000,
+      received: 0,
+      shortStaying: 0,
+      shortLeft: 25000,
+    },
+    {
+      month: 4,
+      members: 0,
+      due: 0,
+      received: 0,
+      shortStaying: 0,
+      shortLeft: 0,
+    },
+    ...Array(8).fill(null),
+  ],
+});
+
+async function workbookOf(
+  rows: ReturnType<typeof member>[],
+  summary?: MonthlyFeeSummary
+) {
+  const buffer = await buildFeeStatusWorkbook({
+    year: 2026,
+    asOf,
+    rows,
+    monthly: summary,
+  });
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(
+    buffer as unknown as Parameters<typeof workbook.xlsx.load>[0]
+  );
+  return workbook;
+}
+
+async function monthlySheetOf(summary: MonthlyFeeSummary = monthly()) {
+  return (await workbookOf([member()], summary)).worksheets[1];
+}
+
+/** A열 값이 text인 줄 번호 */
+function rowWith(sheet: ExcelJS.Worksheet, text: string): number {
+  for (let row = 1; row <= sheet.rowCount; row++) {
+    if (sheet.getRow(row).getCell(1).value === text) return row;
+  }
+  throw new Error(`${text} 줄이 없다`);
+}
+
+const valuesOf = (sheet: ExcelJS.Worksheet, row: number, count: number) =>
+  Array.from(
+    { length: count },
+    (_, index) => sheet.getRow(row).getCell(index + 1).value
+  );
+
+const columnA = (sheet: ExcelJS.Worksheet) =>
+  Array.from(
+    { length: sheet.rowCount },
+    (_, index) => sheet.getRow(index + 1).getCell(1).value
+  );
+
+const BANK_TITLE = '결산용 — 통장에 들어온 날 기준 (회비만)';
+const COLLECTION_TITLE = '걷힘 확인용 — 그 달 몫 기준';
+
+describe('buildFeeStatusWorkbook — 월별 회비 시트', () => {
+  it('두 번째 시트에 이름·제목·반영일을 쓴다', async () => {
+    const workbook = await workbookOf([member()], monthly());
+    const sheet = workbook.worksheets[1];
+
+    expect(workbook.worksheets).toHaveLength(2);
+    expect(workbook.worksheets[0].name).toBe('2026년 납부현황');
+    expect(sheet.name).toBe('2026년 월별 회비');
+    expect(sheet.getCell('A1').value).toBe('2026년 월별 회비');
+    expect(sheet.getCell('F1').isMerged).toBe(true);
+    expect(sheet.getCell('F1').master.address).toBe('A1');
+    expect(sheet.getCell('F2').value).toBe('반영일 : 2026.4.20');
+  });
+
+  it('결산용 표에 머리글, 달마다 네 칸, 합계 줄을 쓴다', async () => {
+    const sheet = await monthlySheetOf();
+    const title = rowWith(sheet, BANK_TITLE);
+
+    expect(valuesOf(sheet, title + 1, 5)).toEqual([
+      '달',
+      '통장에 들어온 회비',
+      '이번 달 회비',
+      '밀린 회비',
+      '미리 낸 회비',
+    ]);
+    expect(valuesOf(sheet, title + 2, 5)).toEqual([
+      '1월',
+      300000,
+      25000,
+      0,
+      275000,
+    ]);
+    expect(sheet.getRow(title + 2).getCell(2).numFmt).toBe('#,##0');
+    expect(sheet.getRow(title + 13).getCell(1).value).toBe('12월');
+    expect(valuesOf(sheet, title + 14, 5)).toEqual([
+      '합계',
+      300000,
+      25000,
+      0,
+      275000,
+    ]);
+  });
+
+  it('반영일 뒤의 달은 달 이름만 쓴다', async () => {
+    const sheet = await monthlySheetOf();
+    const title = rowWith(sheet, BANK_TITLE);
+
+    expect(valuesOf(sheet, title + 6, 5)).toEqual([
+      '5월',
+      null,
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it('메모 줄은 0이 아닌 것만 쓴다', async () => {
+    const lines = columnA(await monthlySheetOf());
+
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        '· 2025년에 미리 받은 2026년 몫: 150,000원',
+        '· 통장 밖에서 직접 추가한 회비: 2건 50,000원',
+        '· 달에 넣지 않은 초과 금액: 5,000원',
+      ])
+    );
+    expect(
+      lines.some(
+        (line) =>
+          typeof line === 'string' && line.startsWith('· 아직 확정하지 않은')
+      )
+    ).toBe(false);
+  });
+
+  it('확정하지 않은 입금이 있으면 건수와 금액을 적는다', async () => {
+    const lines = columnA(
+      await monthlySheetOf(
+        monthly({
+          prepaidFromLastYear: 0,
+          unconfirmed: { count: 3, amount: 75000 },
+        })
+      )
+    );
+
+    expect(lines).toContain(
+      '· 아직 확정하지 않은 입금: 3건 75,000원 (회비가 아닌 입금도 섞여 있을 수 있습니다)'
+    );
+    expect(
+      lines.some(
+        (line) => typeof line === 'string' && line.includes('미리 받은')
+      )
+    ).toBe(false);
+  });
+
+  it('걷힘 확인용 표는 결산용 표 아래에 쓰고, 합계 줄의 회원 칸은 비운다', async () => {
+    const sheet = await monthlySheetOf();
+    const bankTitle = rowWith(sheet, BANK_TITLE);
+    const title = rowWith(sheet, COLLECTION_TITLE);
+
+    expect(title).toBeGreaterThan(bankTitle + 14);
+    expect(valuesOf(sheet, title + 1, 6)).toEqual([
+      '달',
+      '내야 하는 회원',
+      '받아야 할 돈',
+      '받은 돈',
+      '덜 받은 돈(남은 회원)',
+      '덜 받은 돈(탈퇴 회원)',
+    ]);
+    expect(valuesOf(sheet, title + 2, 6)).toEqual([
+      '1월',
+      2,
+      50000,
+      20000,
+      30000,
+      0,
+    ]);
+    expect(valuesOf(sheet, title + 6, 6)).toEqual([
+      '5월',
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
+    expect(valuesOf(sheet, title + 14, 6)).toEqual([
+      '합계',
+      null,
+      100000,
+      45000,
+      30000,
+      25000,
+    ]);
+  });
+
+  it('회원 이름을 싣지 않는다', async () => {
+    const sheet = await monthlySheetOf();
+    const texts: string[] = [];
+    sheet.eachRow((row) =>
+      row.eachCell((cell) => {
+        if (typeof cell.value === 'string') texts.push(cell.value);
+      })
+    );
+
+    expect(texts.some((text) => text.includes('가나다'))).toBe(false);
+  });
+
+  it('monthly가 없으면 시트는 하나다', async () => {
+    const workbook = await workbookOf([member()]);
+
+    expect(workbook.worksheets).toHaveLength(1);
   });
 });
