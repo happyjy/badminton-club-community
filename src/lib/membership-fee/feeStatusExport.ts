@@ -17,6 +17,8 @@ export interface FeeStatusExport {
   asOfIso: string;
   /** 파일 이름에 붙이는 날짜 'YYYYMMDD' */
   stamp: string;
+  /** 그 해 몫으로 직접 추가한(입금이 없는) 납부 */
+  manualPayments: { count: number; amount: number };
 }
 
 /**
@@ -29,7 +31,11 @@ export async function loadFeeStatusExport(
   year: number,
   now: Date
 ): Promise<FeeStatusExport> {
-  const { members } = await loadMemberYearData(prisma, clubId, year);
+  const { members, manualPayments } = await loadMemberYearData(
+    prisma,
+    clubId,
+    year
+  );
   const rows = members
     .map((member) => buildMemberYearStatus(year, member, now))
     // 그 해에 회비 의무(또는 휴회·면제)가 있었던 회원만 싣는다
@@ -45,5 +51,11 @@ export async function loadFeeStatusExport(
     today.getUTCDate()
   );
   const asOfIso = today.toISOString().slice(0, 10);
-  return { rows, asOf, asOfIso, stamp: asOfIso.replace(/-/g, '') };
+  return {
+    rows,
+    asOf,
+    asOfIso,
+    stamp: asOfIso.replace(/-/g, ''),
+    manualPayments,
+  };
 }
