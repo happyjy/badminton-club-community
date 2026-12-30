@@ -359,12 +359,13 @@ describe('PaymentRecordsView — 상세 시트', () => {
     await click(sheet.getByRole('button', { name: '7월' }));
     expect(isDisabled(sheet.getByRole('button', { name: '확정' }))).toBe(true);
     expect(
-      sheet.getByText(
-        '선택한 2025년 7월을 위 [＋] 버튼으로 추가한 뒤 확정해주세요.'
-      )
+      sheet.getByText('선택한 2025년 7월을 [적용]한 뒤 확정해주세요.')
     ).toBeTruthy();
+    expect(
+      sheet.getByRole('button', { name: '확정' }).getAttribute('title')
+    ).toBe('선택한 연도·월을 먼저 [적용]해주세요');
 
-    await click(sheet.getByRole('button', { name: '선택한 연도·월 추가' }));
+    await click(sheet.getByRole('button', { name: '선택한 연도·월 적용' }));
     expect(isDisabled(sheet.getByRole('button', { name: '확정' }))).toBe(false);
     await click(sheet.getByRole('button', { name: '확정' }));
     // 같은 연도는 월을 합쳐 정렬한다.
@@ -389,10 +390,58 @@ describe('PaymentRecordsView — 상세 시트', () => {
       target: { value: '2026' },
     });
     await click(sheet.getByRole('button', { name: '1월' }));
-    await click(sheet.getByRole('button', { name: '선택한 연도·월 추가' }));
+    await click(sheet.getByRole('button', { name: '선택한 연도·월 적용' }));
     await click(sheet.getByRole('button', { name: '2025년 12월 제거' }));
     await click(sheet.getByRole('button', { name: '확정' }));
     expect(onConfirm).toHaveBeenCalledWith('1', [{ year: 2026, months: [1] }]);
+  });
+
+  it('[적용]은 글자를 보이고, 월 칸 아래에 있고, 월을 고르기 전에는 잠겨 있다', async () => {
+    render(
+      <PaymentRecordsView
+        {...base}
+        records={[
+          matched('1', { nextSuggestedYearMonth: { year: 2025, month: 6 } }),
+        ]}
+      />
+    );
+    const sheet = await openRow('입금자1');
+    const apply = sheet.getByRole('button', { name: '선택한 연도·월 적용' });
+    expect(apply.textContent).toBe('적용');
+    expect(isDisabled(apply)).toBe(true);
+    const december = sheet.getByRole('button', { name: '12월' });
+    expect(
+      december.compareDocumentPosition(apply) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      sheet.getByText('연도·월을 고른 뒤 [적용]을 누르세요 (여러 연도 가능)')
+    ).toBeTruthy();
+  });
+
+  it('여러 달을 고르면 경고에 모두 적히고, [적용]하면 경고가 사라지고 다시 잠긴다', async () => {
+    render(
+      <PaymentRecordsView
+        {...base}
+        records={[
+          matched('1', { nextSuggestedYearMonth: { year: 2025, month: 6 } }),
+        ]}
+      />
+    );
+    const sheet = await openRow('입금자1');
+    await click(sheet.getByRole('button', { name: '7월' }));
+    await act(async () => {
+      fireEvent.click(sheet.getByRole('button', { name: '8월' }), {
+        ctrlKey: true,
+      });
+    });
+    expect(
+      sheet.getByText('선택한 2025년 7, 8월을 [적용]한 뒤 확정해주세요.')
+    ).toBeTruthy();
+    const apply = sheet.getByRole('button', { name: '선택한 연도·월 적용' });
+    await click(apply);
+    expect(sheet.queryByRole('status')).toBeNull();
+    expect(isDisabled(apply)).toBe(true);
+    expect(sheet.getByText('2025년 6, 7, 8월')).toBeTruthy();
   });
 
   it('처리 중에는 확정·건너뛰기를 누를 수 없다', async () => {
@@ -552,7 +601,7 @@ describe('PaymentRecordsView — 시트를 연 채 데이터가 바뀔 때', () 
     );
     const sheet = await openRow('입금자1');
     await click(sheet.getByRole('button', { name: '7월' }));
-    await click(sheet.getByRole('button', { name: '선택한 연도·월 추가' }));
+    await click(sheet.getByRole('button', { name: '선택한 연도·월 적용' }));
 
     rerender(
       <PaymentRecordsView
@@ -591,7 +640,7 @@ describe('PaymentRecordsView — 시트를 연 채 데이터가 바뀔 때', () 
     );
     const sheet = await openRow('입금자1');
     await click(sheet.getByRole('button', { name: '7월' }));
-    await click(sheet.getByRole('button', { name: '선택한 연도·월 추가' }));
+    await click(sheet.getByRole('button', { name: '선택한 연도·월 적용' }));
 
     // 다른 건이 갱신되어 목록이 새로 왔다. 이 건의 내용은 같다.
     rerender(

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { Edit2, Plus, X } from 'lucide-react';
+import { Edit2, X } from 'lucide-react';
 
 import { Button } from '@/components/atoms/buttons/Button';
 import { IconButton } from '@/components/atoms/buttons/IconButton';
@@ -321,7 +321,7 @@ function RecordSheet({
               }
               title={
                 addMonths.length > 0
-                  ? '선택한 연도·월을 먼저 [추가]해주세요'
+                  ? '선택한 연도·월을 먼저 [적용]해주세요'
                   : undefined
               }
               onClick={run(() => onConfirm(record.id, selections))}
@@ -563,26 +563,31 @@ function RecordSheet({
                   label: `${y}년`,
                 }))}
               />
-              <IconButton
-                variant="filled"
-                aria-label="선택한 연도·월 추가"
-                title="선택한 연도·월 추가"
-                onClick={handleAddSelection}
-                disabled={addMonths.length === 0}
-              >
-                <Plus aria-hidden className="h-5 w-5" />
-              </IconButton>
             </div>
             <MonthSelector
               selectedMonths={addMonths}
               onMonthsChange={setAddMonths}
             />
-            <p className="text-caption text-secondary">
-              연도·월 선택 후 + 버튼으로 추가 (여러 연도 가능)
-            </p>
+            {/* 연도 → 월 → [적용]을 위에서 아래로 누르게 버튼을 월 칸 바로 아래에 둔다. */}
+            {/* 같은 시트의 「회비가 아닌 금액」 [적용]과 구분되게 낭독 이름에 대상을 담는다. */}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                aria-label="선택한 연도·월 적용"
+                onClick={handleAddSelection}
+                disabled={addMonths.length === 0}
+              >
+                적용
+              </Button>
+              <p className="text-caption text-secondary">
+                연도·월을 고른 뒤 [적용]을 누르세요 (여러 연도 가능)
+              </p>
+            </div>
             {addMonths.length > 0 && (
               <p role="status" className="text-caption text-warning">
-                {`선택한 ${addYear}년 ${addMonths.join(', ')}월을 위 [＋] 버튼으로 추가한 뒤 확정해주세요.`}
+                {`선택한 ${addYear}년 ${addMonths.join(', ')}월을 [적용]한 뒤 확정해주세요.`}
               </p>
             )}
             {(record.notices ?? []).map((notice) => (
