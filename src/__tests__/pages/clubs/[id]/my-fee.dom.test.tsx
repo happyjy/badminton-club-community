@@ -114,7 +114,7 @@ describe('내 회비', () => {
     serve(PREVIEW_FEE_HISTORY);
     renderPage();
 
-    expect(screen.getByRole('heading', { name: '내 회비' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '회비·휴회' })).toBeTruthy();
     expect(await screen.findByText('2026년 미납 1달 · 22,500원')).toBeTruthy();
     expect(screen.getByText('2026.03 ~ 2026.04 · 병가')).toBeTruthy();
     expect(mockedGet).toHaveBeenCalledWith(

@@ -19,7 +19,7 @@ function MyFeePage({ user }: AuthProps) {
 
   return (
     <>
-      <PageHeader title="내 회비" />
+      <PageHeader title="회비·휴회" />
       <MemberFeeHistorySection
         clubId={clubId}
         userId={user.id}

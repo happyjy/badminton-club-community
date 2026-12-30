@@ -451,7 +451,7 @@ export default function ScreenPreviewPage() {
             { value: 'workout', label: '운동 상세' },
             { value: 'guest', label: '게스트' },
             { value: 'board', label: '게시판' },
-            { value: 'my-fee', label: '내 회비' },
+            { value: 'my-fee', label: '회비·휴회' },
           ]}
           value={screen}
           onChange={(next) =>
@@ -539,7 +539,7 @@ export default function ScreenPreviewPage() {
         </>
       ) : screen === 'my-fee' ? (
         <>
-          <PageHeader title="내 회비" />
+          <PageHeader title="회비·휴회" />
           <MemberFeeHistoryView
             history={PREVIEW_FEE_HISTORY}
             onChangeYear={() => {}}
