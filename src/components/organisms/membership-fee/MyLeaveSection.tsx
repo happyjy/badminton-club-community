@@ -32,6 +32,9 @@ interface MyLeaveSectionProps {
   leaves: FeeHistoryLeave[];
   /** 회비 대상이 아니면 새로 신청할 수 없다 (대기 중인 신청은 취소할 수 있다) */
   canRequest: boolean;
+  /** 신청 시트가 열려 있는지. 화면 머리의 [휴회 신청]도 같은 시트를 열므로 화면이 갖는다 */
+  requestOpen: boolean;
+  onRequestOpenChange: (open: boolean) => void;
 }
 
 const EMPTY_VALUE: LeaveRequestValue = { start: '', end: '', reason: '' };
@@ -57,13 +60,14 @@ export function MyLeaveSection({
   year,
   leaves,
   canRequest,
+  requestOpen,
+  onRequestOpenChange,
 }: MyLeaveSectionProps) {
   const confirm = useConfirm();
   const { data } = useMyLeaveRequests(clubId);
   const createRequest = useCreateLeaveRequest(clubId);
   const cancelRequest = useCancelLeaveRequest(clubId);
 
-  const [isRequestOpen, setIsRequestOpen] = useState(false);
   const [value, setValue] = useState(EMPTY_VALUE);
   const [selected, setSelected] = useState<LeaveRequestItem | null>(null);
 
@@ -82,7 +86,7 @@ export function MyLeaveSection({
         reason: value.reason,
       });
       toast.success('휴회를 신청했습니다');
-      setIsRequestOpen(false);
+      onRequestOpenChange(false);
       setValue(EMPTY_VALUE);
     } catch (error) {
       toast.error(messageOf(error, '휴회 신청에 실패했습니다'));
@@ -114,13 +118,13 @@ export function MyLeaveSection({
         requests={data?.requests ?? []}
         maxMonths={maxMonths}
         canRequest={canRequest}
-        onOpenRequest={() => setIsRequestOpen(true)}
+        onOpenRequest={() => onRequestOpenChange(true)}
         onSelectPending={setSelected}
       />
 
       <LeaveRequestSheet
-        open={isRequestOpen}
-        onClose={() => setIsRequestOpen(false)}
+        open={requestOpen}
+        onClose={() => onRequestOpenChange(false)}
         maxMonths={maxMonths}
         preview={preview}
         value={value}

@@ -75,9 +75,14 @@ const PREVIEW_LEAVE_REQUESTS: LeaveRequestItem[] = [
   },
 ];
 
-/** 내 회비의 휴회 묶음과 신청 시트. 서버에 보내지 않고 칸만 채워 본다 */
-function PreviewMyLeave() {
-  const [open, setOpen] = useState(false);
+/** 회비·휴회의 휴회 묶음과 신청 시트. 서버에 보내지 않고 칸만 채워 본다 */
+function PreviewMyLeave({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const [value, setValue] = useState<LeaveRequestValue>({
     start: '',
     end: '',
@@ -93,17 +98,17 @@ function PreviewMyLeave() {
         requests={PREVIEW_LEAVE_REQUESTS}
         maxMonths={2}
         canRequest
-        onOpenRequest={() => setOpen(true)}
+        onOpenRequest={() => onOpenChange(true)}
         onSelectPending={() => {}}
       />
       <LeaveRequestSheet
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={() => onOpenChange(false)}
         maxMonths={2}
         preview={filled ? { months: 2, paidCount: 1, error: null } : undefined}
         value={value}
         onChange={setValue}
-        onSubmit={() => setOpen(false)}
+        onSubmit={() => onOpenChange(false)}
         submitting={false}
       />
     </>
@@ -343,6 +348,7 @@ export default function ScreenPreviewPage() {
   const [isAdmin, setIsAdmin] = useState(true);
   const [sortOption, setSortOption] = useState<SortOption>('createdAt');
   const [helperMessage, setHelperMessage] = useState<string | null>(null);
+  const [leaveRequestOpen, setLeaveRequestOpen] = useState(false);
   const [isGuestModalOpen, setIsGuestModalOpen] = useState(false);
   const [icons, setIcons] = useState<Record<string, SelectedIcon[]>>({
     '1': ['net', 'key'],
@@ -539,13 +545,30 @@ export default function ScreenPreviewPage() {
         </>
       ) : screen === 'my-fee' ? (
         <>
-          <PageHeader title="회비·휴회" />
+          <PageHeader
+            title="회비·휴회"
+            action={
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => setLeaveRequestOpen(true)}
+              >
+                휴회 신청
+              </Button>
+            }
+          />
           <MemberFeeHistoryView
             history={PREVIEW_FEE_HISTORY}
             onChangeYear={() => {}}
             showLeaves
             showDepositGuide
-            leavesSlot={<PreviewMyLeave />}
+            leavesSlot={
+              <PreviewMyLeave
+                open={leaveRequestOpen}
+                onOpenChange={setLeaveRequestOpen}
+              />
+            }
           />
         </>
       ) : (
