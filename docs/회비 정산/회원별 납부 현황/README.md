@@ -1,6 +1,6 @@
 # 회원별 납부 현황
 
-> 화면: `/clubs/[id]/membership-fee` (회비 관리 대시보드), `/clubs/[id]/my-fee` (내 회비), 회원 상세의 납부 이력
+> 화면: `/clubs/[id]/membership-fee` (회비 관리 대시보드), `/clubs/[id]/my-fee` (회비·휴회, 이전 이름 내 회비), 회원 상세의 납부 이력
 > 소스: `src/pages/clubs/[id]/membership-fee/index.tsx`, `src/components/organisms/membership-fee/PaymentDashboardTable.tsx`, `src/lib/membership-fee/memberYearStatus.ts`, `src/pages/api/clubs/[id]/membership-fee/dashboard.ts`, `src/pages/api/clubs/[id]/membership-fee/export.ts`, `src/pages/api/clubs/[id]/membership-fee/unpaid.ts`
 
 이 폴더는 회비 관리 대시보드의 회원별 납부 현황 표 한 단위의 문서를 모은다.
@@ -37,3 +37,4 @@
 | [입금-안내.md](./기능/입금-안내.md) | 내 회비에 회비 계좌·[복사]·입금자명 안내 보이기, 클럽 설정에서 계좌 정하기 |
 | [부족-칸-표시.md](./기능/부족-칸-표시.md) | 덜 낸 달을 부족 칸(남은 금액)으로, 처리하지 않은 초과를 칸의 초과 표시로. 내야 할 금액(`due`)과 한도(`cap`), 엑셀·이미지·내 회비 반영 |
 | [월별-회비-시트.md](./기능/월별-회비-시트.md) | 엑셀에 두 번째 시트 「월별 회비」: 결산용(통장에 들어온 날 기준, 이번 달·밀린·미리 낸 회비와 메모 줄)과 걷힘 확인용(그 달 몫 기준, 받아야 할 돈·받은 돈·덜 받은 돈) |
+| [휴회-신청-찾기.md](./기능/휴회-신청-찾기.md) | 메뉴·제목을 「회비·휴회」로 바꾸고 화면 머리에 [휴회 신청]을 두어, 회원이 휴회 신청을 찾기 쉽게 하기 |
