@@ -18,6 +18,7 @@ import { toast } from 'react-hot-toast';
 
 import { PREVIEW_FEE_HISTORY } from '@/components/organisms/membership-fee/previewFeeHistory';
 
+import { pickOption } from '@/__tests__/helpers/optionPicker';
 import type { AuthProps } from '@/lib/withAuth';
 import MyFeePage from '@/pages/clubs/[id]/my-fee';
 
@@ -105,6 +106,21 @@ const serve = (
   }) as never);
 };
 
+/**
+ * 화면 머리(제목 줄)의 [휴회 신청]. 시트에도 <header>가 있으므로 시트가 닫혀 있을 때 부른다
+ * (열린 시트 뒤의 화면은 접근성 트리에서 숨는다).
+ */
+const headerRequestButton = async () =>
+  within(await screen.findByRole('banner')).findByRole('button', {
+    name: '휴회 신청',
+  });
+
+/** 아래 휴회 묶음의 [휴회 신청]. 머리 버튼보다 뒤에 있다 */
+const bottomRequestButton = async () => {
+  const buttons = await screen.findAllByRole('button', { name: '휴회 신청' });
+  return buttons[buttons.length - 1];
+};
+
 beforeEach(() => {
   jest.clearAllMocks();
 });
@@ -114,7 +130,7 @@ describe('내 회비', () => {
     serve(PREVIEW_FEE_HISTORY);
     renderPage();
 
-    expect(screen.getByRole('heading', { name: '내 회비' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '회비·휴회' })).toBeTruthy();
     expect(await screen.findByText('2026년 미납 1달 · 22,500원')).toBeTruthy();
     expect(screen.getByText('2026.03 ~ 2026.04 · 병가')).toBeTruthy();
     expect(mockedGet).toHaveBeenCalledWith(
@@ -164,7 +180,7 @@ describe('내 회비', () => {
     mockedPost.mockResolvedValue({ data: { status: 200, data: {} } });
     renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: '휴회 신청' }));
+    fireEvent.click(await bottomRequestButton());
     const dialog = within(await screen.findByRole('dialog'));
     const submit = dialog.getByRole('button', {
       name: '신청',
@@ -202,7 +218,7 @@ describe('내 회비', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     // 다시 열면 칸이 비어 있다
-    fireEvent.click(screen.getByRole('button', { name: '휴회 신청' }));
+    fireEvent.click(await bottomRequestButton());
     const reopened = within(await screen.findByRole('dialog'));
     expect((reopened.getByLabelText(/^사유/) as HTMLInputElement).value).toBe(
       ''
@@ -225,7 +241,7 @@ describe('내 회비', () => {
     );
     renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: '휴회 신청' }));
+    fireEvent.click(await bottomRequestButton());
     const dialog = within(await screen.findByRole('dialog'));
     fireEvent.change(dialog.getByLabelText(/^시작 연월/), {
       target: { value: '2026-12' },
@@ -265,7 +281,7 @@ describe('내 회비', () => {
     });
     renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: '휴회 신청' }));
+    fireEvent.click(await bottomRequestButton());
     const dialog = within(await screen.findByRole('dialog'));
     fireEvent.change(dialog.getByLabelText(/^시작 연월/), {
       target: { value: '2026-12' },
@@ -347,5 +363,139 @@ describe('내 회비', () => {
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: '휴회 신청' })).toBeNull();
     expect(screen.queryByText('입금 안내')).toBeNull();
+  });
+  it('머리 [휴회 신청]을 누르면 신청 시트가 열린다', async () => {
+    serve(PREVIEW_FEE_HISTORY);
+    renderPage();
+
+    fireEvent.click(await headerRequestButton());
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByLabelText(/^시작 연월/)).toBeTruthy();
+  });
+
+  it('머리에서 연 시트로 신청하면 POST 후 닫고, 다시 열면 칸이 비어 있다', async () => {
+    serve(PREVIEW_FEE_HISTORY);
+    mockedPost.mockResolvedValue({ data: { status: 200, data: {} } });
+    renderPage();
+
+    fireEvent.click(await headerRequestButton());
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText(/^시작 연월/), {
+      target: { value: '2026-12' },
+    });
+    fireEvent.change(dialog.getByLabelText(/^끝나는 연월/), {
+      target: { value: '2027-01' },
+    });
+    fireEvent.change(dialog.getByLabelText(/^사유/), {
+      target: { value: '개인 사정' },
+    });
+    const submit = dialog.getByRole('button', {
+      name: '신청',
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(submit.disabled).toBe(false));
+
+    await act(async () => {
+      fireEvent.click(submit);
+    });
+
+    expect(mockedPost).toHaveBeenCalledWith('/api/clubs/1/leave-requests', {
+      start: '2026-12',
+      end: '2027-01',
+      reason: '개인 사정',
+    });
+    expect(toast.success).toHaveBeenCalledWith('휴회를 신청했습니다');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(await headerRequestButton());
+    const reopened = within(await screen.findByRole('dialog'));
+    expect((reopened.getByLabelText(/^사유/) as HTMLInputElement).value).toBe(
+      ''
+    );
+    expect(
+      (reopened.getByLabelText(/^시작 연월/) as HTMLInputElement).value
+    ).toBe('');
+  });
+
+  it('머리와 아래 [휴회 신청]은 같은 시트를 연다', async () => {
+    serve(PREVIEW_FEE_HISTORY);
+    renderPage();
+
+    fireEvent.click(await headerRequestButton());
+    const first = within(await screen.findByRole('dialog'));
+    fireEvent.change(first.getByLabelText(/^사유/), {
+      target: { value: '개인 사정' },
+    });
+    fireEvent.click(first.getByRole('button', { name: '닫기' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(await bottomRequestButton());
+    const second = within(await screen.findByRole('dialog'));
+    expect((second.getByLabelText(/^사유/) as HTMLInputElement).value).toBe(
+      '개인 사정'
+    );
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+
+  it('납부 이력을 읽지 못하면 머리 [휴회 신청]이 없다', async () => {
+    mockedGet.mockRejectedValue(
+      Object.assign(new Error('403'), {
+        isAxiosError: true,
+        response: {
+          status: 403,
+          data: { error: '권한이 없습니다', status: 403 },
+        },
+      })
+    );
+    renderPage();
+
+    expect(await screen.findByText('권한이 없습니다')).toBeTruthy();
+    expect(
+      within(screen.getByRole('banner')).queryByRole('button', {
+        name: '휴회 신청',
+      })
+    ).toBeNull();
+  });
+
+  it('연도를 바꿔도 머리 [휴회 신청]으로 시트를 연다', async () => {
+    serve(PREVIEW_FEE_HISTORY);
+    renderPage();
+
+    expect(await screen.findByText('2026년 미납 1달 · 22,500원')).toBeTruthy();
+    await pickOption('연도', '2025년');
+    // jsdom에서는 OptionPicker가 시트(dialog)로 열린다. 닫힐 때까지 기다린다
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() =>
+      expect(mockedGet).toHaveBeenCalledWith(
+        '/api/clubs/1/members/1001/fee-history',
+        { params: { year: 2025 } }
+      )
+    );
+
+    fireEvent.click(await headerRequestButton());
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+  it('고른 해의 이력을 읽지 못해도 머리 [휴회 신청]은 시트를 연다', async () => {
+    serve(PREVIEW_FEE_HISTORY);
+    const served = mockedGet.getMockImplementation()!;
+    mockedGet.mockImplementation((async (url: string, config?: unknown) => {
+      const params = (config as { params?: { year?: number } } | undefined)
+        ?.params;
+      if (url.endsWith('/fee-history') && params?.year === 2025) {
+        throw new Error('network');
+      }
+      return served(url, config as never);
+    }) as never);
+    renderPage();
+
+    expect(await screen.findByText('2026년 미납 1달 · 22,500원')).toBeTruthy();
+    await pickOption('연도', '2025년');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(
+      await screen.findByText('납부 이력을 불러올 수 없습니다')
+    ).toBeTruthy();
+
+    fireEvent.click(await headerRequestButton());
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByLabelText(/^시작 연월/)).toBeTruthy();
   });
 });

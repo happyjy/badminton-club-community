@@ -47,7 +47,7 @@ describe('getNavItems — 누가 무엇을 보는가', () => {
       'myFee',
     ]);
     const myFee = find(context, 'myFee');
-    expect(myFee.label).toBe('내 회비');
+    expect(myFee.label).toBe('회비·휴회');
     expect(myFee.href).toBe('/clubs/1/my-fee');
     expect(myFee.section).toBe('main');
     expect(myFee.tab).toBe(false);

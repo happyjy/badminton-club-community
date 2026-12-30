@@ -135,7 +135,7 @@ export function getNavItems({
     if (feeMenuEnabled) {
       items.push({
         key: 'myFee',
-        label: '내 회비',
+        label: '회비·휴회',
         href: `${base}/my-fee`,
         icon: Wallet,
         section: 'main',

@@ -69,7 +69,9 @@ describe('회비 설정 폼', () => {
     ).toBe('2');
     expect(account.placeholder).toBe('카카오뱅크 0000-00-0000000 예금주 OOO');
     expect(
-      screen.getByText('비우면 회원의 내 회비에 입금 안내가 나오지 않아요.')
+      screen.getByText(
+        '비우면 회원의 회비·휴회 화면에 입금 안내가 나오지 않아요.'
+      )
     ).toBeTruthy();
   });
 

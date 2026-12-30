@@ -89,7 +89,7 @@ function FeeSettingsForm({ clubId }: FeeSettingsFormProps) {
           />
         </FormField>
         <p className="text-footnote text-secondary">
-          비우면 회원의 내 회비에 입금 안내가 나오지 않아요.
+          비우면 회원의 회비·휴회 화면에 입금 안내가 나오지 않아요.
         </p>
       </div>
 
