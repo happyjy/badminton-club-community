@@ -474,4 +474,28 @@ describe('내 회비', () => {
     fireEvent.click(await headerRequestButton());
     expect(await screen.findByRole('dialog')).toBeTruthy();
   });
+  it('고른 해의 이력을 읽지 못해도 머리 [휴회 신청]은 시트를 연다', async () => {
+    serve(PREVIEW_FEE_HISTORY);
+    const served = mockedGet.getMockImplementation()!;
+    mockedGet.mockImplementation((async (url: string, config?: unknown) => {
+      const params = (config as { params?: { year?: number } } | undefined)
+        ?.params;
+      if (url.endsWith('/fee-history') && params?.year === 2025) {
+        throw new Error('network');
+      }
+      return served(url, config as never);
+    }) as never);
+    renderPage();
+
+    expect(await screen.findByText('2026년 미납 1달 · 22,500원')).toBeTruthy();
+    await pickOption('연도', '2025년');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(
+      await screen.findByText('납부 이력을 불러올 수 없습니다')
+    ).toBeTruthy();
+
+    fireEvent.click(await headerRequestButton());
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByLabelText(/^시작 연월/)).toBeTruthy();
+  });
 });

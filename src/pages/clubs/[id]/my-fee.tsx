@@ -4,6 +4,7 @@ import { useRouter } from 'next/router';
 
 import { Button } from '@/components/atoms/buttons/Button';
 import { MemberFeeHistorySection } from '@/components/organisms/membership-fee/MemberFeeHistorySection';
+import { MyLeaveRequestSheet } from '@/components/organisms/membership-fee/MyLeaveRequestSheet';
 import { MyLeaveSection } from '@/components/organisms/membership-fee/MyLeaveSection';
 import { PageHeader } from '@/components/organisms/PageHeader';
 
@@ -59,10 +60,15 @@ function MyFeePage({ user }: AuthProps) {
             year={history.year}
             leaves={history.leaves}
             canRequest={!history.member.feeExcluded}
-            requestOpen={isLeaveRequestOpen}
-            onRequestOpenChange={setIsLeaveRequestOpen}
+            onOpenRequest={() => setIsLeaveRequestOpen(true)}
           />
         )}
+      />
+      {/* 납부 이력 부품 바깥에 두어, 고른 해를 다시 읽는 중이거나 읽지 못해도 열린다 */}
+      <MyLeaveRequestSheet
+        clubId={clubId}
+        open={isLeaveRequestOpen}
+        onClose={() => setIsLeaveRequestOpen(false)}
       />
     </>
   );
